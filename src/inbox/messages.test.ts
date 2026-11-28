@@ -15,7 +15,6 @@ import {
   batchUndoToast,
   bulkConfirmText,
   enqueuedToast,
-  errorDetail,
   handoffRefusalText,
   isChangedRefusal,
   isConfirmedAction,
@@ -471,22 +470,12 @@ describe('hand-off and launch text', () => {
   });
 });
 
-describe('plural and errorDetail', () => {
+describe('plural', () => {
   it('pluralises a noun by count', () => {
     expect([0, 1, 2].map((n) => plural(n, 'harvest'))).toEqual([
       '0 harvests',
       '1 harvest',
       '2 harvests',
     ]);
-  });
-
-  it('adds the stderr tail to the message when there is one', () => {
-    expect(errorDetail(error('failed', 'Could not turn on'))).toBe('Could not turn on');
-    expect(
-      errorDetail({ ...error('failed', 'Could not turn on'), stderr_tail: 'claude: no hook' }),
-    ).toBe('Could not turn on\nclaude: no hook');
-    expect(errorDetail({ ...error('failed', 'Could not turn on'), stderr_tail: '' })).toBe(
-      'Could not turn on',
-    );
   });
 });

@@ -1,5 +1,5 @@
 manifest := "src-tauri/Cargo.toml"
-golden_names := "contract-list.json contract-tails.json contract-outcome-ok.json contract-outcome-refused.json contract-handoff.json"
+golden_names := "contract-list.json contract-tails.json contract-outcome-ok.json contract-outcome-refused.json contract-handoff.json contract-usage-local.json contract-usage-subscription.json contract-usage-token.json contract-usage-accounts.json contract-usage-account.json"
 
 [private]
 default:

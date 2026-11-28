@@ -1,11 +1,11 @@
 import type {
-  CircusError,
   DecideOutcome,
   DecisionAction,
   HandoffCode,
   SessionRow,
   TerminalLaunch,
 } from '../api/types';
+import { launchedText, quote } from '../lib/text';
 import { formatSnoozeTime } from '../snooze/parse';
 import { unchangedState, type Decision, type Settled } from './outbox';
 
@@ -51,8 +51,6 @@ export const plural = (count: number, noun: string): string =>
 
 export const sessions = (count: number): string => plural(count, 'session');
 
-export const quote = (label: string): string => `“${label}”`;
-
 const quoted = (decision: Decision): string => quote(decision.row.label);
 
 export function isChangedRefusal(outcome: DecideOutcome): boolean {
@@ -74,11 +72,6 @@ const lowerActText = (action: DecisionAction, subject: string): string =>
 
 const doneText = (action: DecisionAction, subject: string): string =>
   phrase(DONE[action], action, subject);
-
-export const errorDetail = (error: CircusError): string =>
-  error.stderr_tail === null || error.stderr_tail === ''
-    ? error.message
-    : `${error.message}\n${error.stderr_tail}`;
 
 export function toast(tone: ToastTone, text: string, detail: string | null = null): ToastSpec {
   return { tone, text, undo: false, detail };
@@ -284,11 +277,6 @@ export function undoToast(decision: Decision | null, lastSent: Decision | null =
       ? 'Nothing to undo'
       : `Nothing to undo — ${lowerActText(lastSent.action, quoted(lastSent))} was already sent`;
   return toast('info', text);
-}
-
-function launchedText(launch: TerminalLaunch, what: string): string {
-  if (!launch.launched) return `Dry run — would open ${what}`;
-  return `Opened ${what} in ${launch.via === 'iterm2' ? 'iTerm2' : 'the terminal'}`;
 }
 
 export const launchedToast = (launch: TerminalLaunch, what: string): ToastSpec =>

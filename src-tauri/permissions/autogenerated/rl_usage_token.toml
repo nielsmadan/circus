@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-rl-usage-token"
+description = "Enables the rl_usage_token command without any pre-configured scope."
+commands.allow = ["rl_usage_token"]
+
+[[permission]]
+identifier = "deny-rl-usage-token"
+description = "Denies the rl_usage_token command without any pre-configured scope."
+commands.deny = ["rl_usage_token"]

@@ -18,6 +18,7 @@ use crate::resume;
 use crate::rl::RlClient;
 
 pub mod setup;
+pub mod usage;
 
 pub const CLOSE_REQUESTED_EVENT: &str = "circus://close-requested";
 
@@ -83,12 +84,19 @@ fn fetch_list_and_cache<R: ProcessRunner>(
     Ok(bytes)
 }
 
+async fn rl_response<F>(state: &AppState, call: F) -> Result<Response, CircusError>
+where
+    F: FnOnce(RlClient<SystemRunner>) -> Result<Vec<u8>, CircusError> + Send + 'static,
+{
+    blocking(with_client(state, call)).await.map(Response::new)
+}
+
 async fn list_command(state: &AppState, fetch: ListFetch) -> Result<Response, CircusError> {
     let cache_file = state.list_cache.clone();
-    let work = with_client(state, move |rl| {
+    rl_response(state, move |rl| {
         fetch_list_and_cache(&rl, fetch, cache_file.as_deref())
-    });
-    blocking(work).await.map(Response::new)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -106,9 +114,7 @@ pub async fn rl_tails(
     state: State<'_, AppState>,
     request: TailsRequest,
 ) -> Result<Response, CircusError> {
-    blocking(with_client(&state, move |rl| rl.tails(&request)))
-        .await
-        .map(Response::new)
+    rl_response(&state, move |rl| rl.tails(&request)).await
 }
 
 #[tauri::command]
@@ -116,9 +122,7 @@ pub async fn rl_decide(
     state: State<'_, AppState>,
     request: DecideRequest,
 ) -> Result<Response, CircusError> {
-    blocking(with_client(&state, move |rl| rl.decide(&request)))
-        .await
-        .map(Response::new)
+    rl_response(&state, move |rl| rl.decide(&request)).await
 }
 
 #[tauri::command]
@@ -126,9 +130,7 @@ pub async fn rl_handoff_preview(
     state: State<'_, AppState>,
     request: HandoffRequest,
 ) -> Result<Response, CircusError> {
-    blocking(with_client(&state, move |rl| rl.handoff_preview(&request)))
-        .await
-        .map(Response::new)
+    rl_response(&state, move |rl| rl.handoff_preview(&request)).await
 }
 
 #[tauri::command]
@@ -284,5 +286,49 @@ mod tests {
                 let _ = std::fs::remove_dir_all(dir);
             }
         }
+    }
+
+    fn state_with_resolved() -> AppState {
+        let resolved = std::sync::Arc::new(config::Pending::new());
+        resolved.set(Resolved {
+            command: vec!["rl".to_string()],
+            source: crate::contract::RlSource::Missing,
+            path_env: None,
+            probe: crate::contract::ShellProbeState::Skipped,
+        });
+        AppState {
+            resolved,
+            settings: config::Settings::default(),
+            settings_path: "settings.json".to_string(),
+            environment_label: None,
+            world_root: None,
+            resume_dry_run: false,
+            list_cache: None,
+            close: std::sync::Arc::new(Mutex::new(CloseGate::default())),
+            preferences: None,
+            setup_file: None,
+            download_dir: None,
+            home: PathBuf::new(),
+        }
+    }
+
+    #[test]
+    fn rl_response_passes_the_bytes_through_and_the_error_back() {
+        use tauri::ipc::{InvokeResponseBody, IpcResponse};
+        let state = state_with_resolved();
+        let bytes = b"{\"version\":1,\"note\":\"\xc3\xa9\"}".to_vec();
+        let expected = bytes.clone();
+        let response =
+            tauri::async_runtime::block_on(rl_response(&state, move |_| Ok(bytes))).expect("bytes");
+        match response.body().expect("body") {
+            InvokeResponseBody::Raw(body) => assert_eq!(body, expected),
+            other => panic!("expected raw bytes, got {other:?}"),
+        }
+        let error = tauri::async_runtime::block_on(rl_response(&state, |_| {
+            Err(CircusError::invalid("no good"))
+        }))
+        .err()
+        .expect("error");
+        assert_eq!(error.message, "no good");
     }
 }

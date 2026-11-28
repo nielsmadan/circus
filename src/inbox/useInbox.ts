@@ -24,7 +24,7 @@ import {
   type Flight,
   type Landed,
   type Sequence,
-} from './coalesce';
+} from '../lib/coalesce';
 import {
   advanceBatch,
   alreadySent,

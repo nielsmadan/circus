@@ -2,7 +2,7 @@ import { useRef, type ReactElement } from 'react';
 import type { AgentInfo } from '../api/types';
 import { agentPickerContext } from '../shortcuts/contexts';
 import { useShortcutContext } from '@shortcutkit/react';
-import { Modal } from './Modal';
+import { Modal } from '../ui/Modal';
 
 export interface AgentPickerProps {
   readonly projectLabel: string;

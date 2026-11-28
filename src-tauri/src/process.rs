@@ -1,4 +1,4 @@
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::secret::Secret;
+
 pub const KILL_GRACE: Duration = Duration::from_secs(5);
 pub const DRAIN_GRACE: Duration = Duration::from_secs(2);
 pub const MAX_STDOUT_BYTES: usize = 32 * 1024 * 1024;
@@ -15,7 +17,7 @@ pub const STDERR_TAIL_BYTES: usize = 64 * 1024;
 const POLL_INTERVAL: Duration = Duration::from_millis(25);
 const READ_CHUNK: usize = 64 * 1024;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProcessSpec {
     pub program: String,
     pub args: Vec<String>,
@@ -23,10 +25,12 @@ pub struct ProcessSpec {
     pub extra_env: Vec<(String, String)>,
     pub timeout: Duration,
     pub on_deadline: OnDeadline,
+    pub stdin: Option<Secret>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum OnDeadline {
+    #[default]
     Terminate,
     Kill,
     Detach,
@@ -87,7 +91,10 @@ impl ProcessRunner for SystemRunner {
         let program =
             resolve_program(&spec.program, search_path.as_deref()).ok_or(RunError::NotFound)?;
         let mut command = Command::new(program);
-        command.args(&spec.args).stdin(Stdio::null());
+        command.args(&spec.args).stdin(match spec.stdin {
+            Some(_) => Stdio::piped(),
+            None => Stdio::null(),
+        });
         // a detached child outlives circus, so it must not hold pipes into it
         if spec.on_deadline == OnDeadline::Detach {
             command.stdout(Stdio::null()).stderr(Stdio::null());
@@ -109,6 +116,9 @@ impl ProcessRunner for SystemRunner {
         command.envs(spec.extra_env.iter().map(|(key, value)| (key, value)));
         let mut child = command.spawn().map_err(spawn_error)?;
         let pgid = child.id() as libc::pid_t;
+        if let (Some(input), Some(pipe)) = (spec.stdin.clone(), child.stdin.take()) {
+            let _ = feed(pipe, input);
+        }
 
         let (eof_tx, eof_rx) = mpsc::channel::<()>();
         let stdout = Arc::new(Mutex::new(StdoutCapture::default()));
@@ -219,6 +229,13 @@ where
     });
 }
 
+fn feed<W: Write + Send + 'static>(mut pipe: W, input: Secret) -> thread::JoinHandle<()> {
+    // a child that exits or closes stdin early makes this write fail with EPIPE, which is fine
+    thread::spawn(move || {
+        let _ = pipe.write_all(input.expose());
+    })
+}
+
 fn signal_group(pgid: libc::pid_t, signal: libc::c_int) {
     // ESRCH (the group is already gone) is the expected outcome after a clean exit
     let _ = unsafe { libc::killpg(pgid, signal) };
@@ -248,15 +265,14 @@ fn reap_later(mut child: Child) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::secret::MAX_SECRET_BYTES;
 
     fn spec(program: &str, args: &[&str], timeout: Duration) -> ProcessSpec {
         ProcessSpec {
             program: program.to_string(),
             args: args.iter().map(|arg| (*arg).to_string()).collect(),
-            path_env: None,
-            extra_env: Vec::new(),
             timeout,
-            on_deadline: OnDeadline::Terminate,
+            ..ProcessSpec::default()
         }
     }
 
@@ -507,6 +523,94 @@ mod tests {
         append_tail(&mut tail, b"end");
         assert_eq!(tail.len(), STDERR_TAIL_BYTES);
         assert!(tail.ends_with(b"aend"));
+    }
+
+    fn with_stdin(mut spec: ProcessSpec, input: &[u8]) -> ProcessSpec {
+        spec.stdin = Some(Secret::new(input.to_vec()));
+        spec
+    }
+
+    #[test]
+    fn stdin_is_written_and_closed() {
+        let output = SystemRunner
+            .run(&with_stdin(
+                spec("/bin/cat", &[], Duration::from_secs(10)),
+                br#"{"api_key":"sk-1"}"#,
+            ))
+            .expect("cat runs");
+        assert_eq!(output.stdout, br#"{"api_key":"sk-1"}"#);
+        assert_eq!(output.exit_code, Some(0));
+    }
+
+    struct BrokenPipe;
+
+    impl Write for BrokenPipe {
+        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn feeding_a_broken_pipe_ends_the_writer_without_a_panic() {
+        feed(BrokenPipe, Secret::new(b"sk-1".to_vec()))
+            .join()
+            .expect("the writer ends cleanly");
+    }
+
+    #[test]
+    fn a_child_that_closes_stdin_early_still_reports_its_output() {
+        let input = vec![b'k'; MAX_SECRET_BYTES];
+        let output = SystemRunner
+            .run(&with_stdin(
+                spec(
+                    "/bin/sh",
+                    &["-c", "exec 0<&-; sleep 0.2; echo done"],
+                    Duration::from_secs(10),
+                ),
+                &input,
+            ))
+            .expect("sh runs");
+        assert_eq!(output.stdout, b"done\n");
+        assert_eq!(output.exit_code, Some(0));
+    }
+
+    #[test]
+    fn a_child_that_never_reads_stdin_still_meets_its_deadline() {
+        let mut stuck = with_stdin(
+            spec("/bin/sleep", &["5"], Duration::from_secs(1)),
+            &vec![b'k'; MAX_SECRET_BYTES],
+        );
+        stuck.on_deadline = OnDeadline::Kill;
+        let started = Instant::now();
+        assert_eq!(SystemRunner.run(&stuck), Err(RunError::Timeout));
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn a_spec_without_stdin_gives_the_child_an_empty_stdin() {
+        let output = SystemRunner
+            .run(&spec("/bin/cat", &[], Duration::from_secs(10)))
+            .expect("cat runs");
+        assert_eq!(output.stdout, b"");
+        assert_eq!(output.exit_code, Some(0));
+    }
+
+    #[test]
+    fn the_debug_form_of_a_spec_redacts_its_stdin() {
+        let shown = format!(
+            "{:?}",
+            with_stdin(
+                spec("/bin/cat", &[], Duration::from_secs(1)),
+                b"sk-or-canary-7f3a"
+            )
+        );
+        assert!(shown.contains("stdin: Some(Secret(redacted))"), "{shown}");
+        assert!(!shown.contains("canary"), "{shown}");
+        assert!(!shown.contains("115, 107"), "{shown}");
     }
 
     #[test]

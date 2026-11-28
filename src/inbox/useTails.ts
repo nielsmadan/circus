@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CircusApi } from '../api/client';
 import type { CircusError, SessionRow, TailItem, TailsResponse } from '../api/types';
-import { createFlight, type Flight, type Landed } from './coalesce';
+import { createFlight, type Flight, type Landed } from '../lib/coalesce';
 import { hasSelectMark, markPane } from './perfMarks';
 import { missingTails, prefetchIds, TailLru } from './tails';
 

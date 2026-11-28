@@ -1,20 +1,22 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { CircusApi } from './api/client';
 import type { CircusError } from './api/types';
 import { FinishingOverlay } from './inbox/FinishingOverlay';
 import { InboxView } from './inbox/InboxView';
-import { errorDetail, presenceOffToast } from './inbox/messages';
+import { presenceOffToast } from './inbox/messages';
+import { errorDetail } from './lib/text';
 import { Toasts } from './inbox/Toasts';
 import { useInbox } from './inbox/useInbox';
 import { SetupScreen } from './setup/SetupScreen';
 import { UpdateBanner } from './setup/UpdateBanner';
-import { needsSetup, offersUpdate, useSetup } from './setup/useSetup';
+import { needsSetup, offersUpdate, usageUpdate, useSetup } from './setup/useSetup';
 import { CommandPalette } from './palette/CommandPalette';
 import { appContext, isModalOpen } from './shortcuts/contexts';
+import { UsageView } from './usage/UsageView';
 
 import { useRegistry, useShortcutContext } from '@shortcutkit/react';
 
-const TABS = ['Inbox', 'Archive', 'Harvests'] as const;
+const TABS = ['Inbox', 'Archive', 'Harvests', 'Usage'] as const;
 type Tab = (typeof TABS)[number];
 type AppAction = (typeof appContext.actionIds)[number];
 
@@ -22,7 +24,10 @@ const TAB_FOR_ACTION: Readonly<Partial<Record<AppAction, Tab>>> = {
   goInbox: 'Inbox',
   goArchive: 'Archive',
   goHarvests: 'Harvests',
+  goUsage: 'Usage',
 };
+
+const FILLED_TABS: ReadonlySet<Tab> = new Set(['Inbox', 'Usage']);
 
 export function App({ api }: { readonly api: CircusApi }) {
   const controller = useInbox(api);
@@ -43,6 +48,10 @@ export function App({ api }: { readonly api: CircusApi }) {
   const [active, setActive] = useState<Tab>('Inbox');
   const [paletteOpen, setPaletteOpen] = useState(false);
   const openHarvests = useCallback(() => setActive('Harvests'), []);
+  const update = useMemo(
+    () => usageUpdate(setup.status, setup.busy, setup.failure, setup.installRingleader),
+    [setup.status, setup.busy, setup.failure, setup.installRingleader],
+  );
   useShortcutContext(
     appContext,
     (action) => {
@@ -102,7 +111,7 @@ export function App({ api }: { readonly api: CircusApi }) {
           id={`panel-${tab}`}
           aria-labelledby={`tab-${tab}`}
           hidden={tab !== active}
-          className={tab === 'Inbox' ? 'flex min-h-0 flex-1 flex-col' : 'flex-1 p-4'}
+          className={FILLED_TABS.has(tab) ? 'flex min-h-0 flex-1 flex-col' : 'flex-1 p-4'}
         >
           {tab === 'Inbox' ? (
             <InboxView
@@ -110,6 +119,13 @@ export function App({ api }: { readonly api: CircusApi }) {
               api={api}
               visible={active === 'Inbox'}
               onOpenHarvests={openHarvests}
+            />
+          ) : tab === 'Usage' ? (
+            <UsageView
+              api={api}
+              visible={active === 'Usage'}
+              supportRecheckKey={setup.status?.installed ?? null}
+              update={update}
             />
           ) : (
             <p>Not built yet</p>

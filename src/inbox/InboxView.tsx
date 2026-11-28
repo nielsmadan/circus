@@ -11,7 +11,7 @@ import type { CircusApi } from '../api/client';
 import { toCircusError, type DecisionAction, type NextStep, type SessionRow } from '../api/types';
 import { localDayBounds } from '../localDay';
 import { AgentPicker } from './AgentPicker';
-import { ConfirmDialog } from './ConfirmDialog';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { inboxListContext, isModalOpen, type InboxListAction } from '../shortcuts/contexts';
 import { isEditingText } from '@shortcutkit/dom';
 import { useRegistrySnapshot, useShortcutContext } from '@shortcutkit/react';
@@ -43,16 +43,15 @@ import {
 import {
   blockedToast,
   bulkConfirmText,
-  errorDetail,
   isConfirmedAction,
   launchedToast,
   oneProjectToast,
   oneResumeToast,
-  quote,
   resumeFailedToast,
   sessions,
   type ConfirmedAction,
 } from './messages';
+import { errorDetail, quote } from '../lib/text';
 import { NextSteps, type StepContext } from './NextSteps';
 import { clearSelect, hasSelectMark, markPaint, markSelect } from './perfMarks';
 import { ReadingPane } from './ReadingPane';

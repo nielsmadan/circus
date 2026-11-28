@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react';
 import type { CircusApi } from '../api/client';
 import { toCircusError } from '../api/types';
-import { errorDetail, presenceFailedToast, presenceOnToast, type ToastSpec } from './messages';
+import { presenceFailedToast, presenceOnToast, type ToastSpec } from './messages';
+import { errorDetail } from '../lib/text';
 
 export interface PresenceInstall {
   readonly installing: boolean;

@@ -23,6 +23,17 @@
     "allow-setup-prefs",
     "allow-save-setup-prefs",
     "allow-install-presence",
-    "allow-install-agent-extras"
+    "allow-install-agent-extras",
+    "allow-usage-supported",
+    "allow-rl-usage-local",
+    "allow-rl-usage-subscription",
+    "allow-rl-usage-token",
+    "allow-rl-usage-accounts",
+    "allow-rl-usage-account-add",
+    "allow-rl-usage-account-update",
+    "allow-rl-usage-account-remove",
+    "allow-rl-usage-account-unhide",
+    "allow-launch-usage-sign-in",
+    "allow-open-url"
   ]
 }

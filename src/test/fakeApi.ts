@@ -10,7 +10,23 @@ import type {
   TailsResponse,
 } from '../api/types';
 import { listedRows } from '../inbox/derive';
-import { makeList, makeScanSummary } from './fixtures';
+import {
+  makeAccount,
+  makeAccountOutcome,
+  makeList,
+  makeReport,
+  makeScanSummary,
+  makeUsageAccounts,
+  makeUsageLocal,
+} from './fixtures';
+
+const OPENROUTER_ACCOUNT = makeAccount({
+  id: 'openrouter-5c7e90ab1d34',
+  label: 'OpenRouter (environment)',
+  provider: 'openrouter',
+  scope: 'token',
+  credential: 'environment',
+});
 
 type Method = Exclude<keyof CircusApi, 'onCloseRequested'>;
 type Result<M extends Method> = Awaited<ReturnType<CircusApi[M]>>;
@@ -146,6 +162,22 @@ export function createFakeApi(initial: ListResponse = makeList([])): FakeApi {
         launched: true,
         via: 'iterm2',
       }),
+    usageSupported: () => Promise.resolve(true),
+    usageLocal: () => Promise.resolve(makeUsageLocal()),
+    usageSubscription: () => Promise.resolve(makeReport()),
+    usageToken: () => Promise.resolve(makeReport(OPENROUTER_ACCOUNT, [])),
+    usageAccounts: () => Promise.resolve(makeUsageAccounts()),
+    addUsageAccount: () => Promise.resolve(makeAccountOutcome()),
+    updateUsageAccount: () => Promise.resolve(makeAccountOutcome()),
+    removeUsageAccount: () => Promise.resolve(makeAccountOutcome()),
+    unhideUsageAccount: () => Promise.resolve(makeAccountOutcome()),
+    launchUsageSignIn: (id) =>
+      Promise.resolve({
+        command: `rl usage account sign-in -- ${id}`,
+        launched: true,
+        via: 'iterm2',
+      }),
+    openUrl: () => Promise.resolve(),
     appInfo: () => Promise.resolve(NATIVE_INFO),
     setupStatus: () => Promise.resolve(CURRENT_SETUP),
     installRingleader: () => Promise.resolve(CURRENT_SETUP),
@@ -184,6 +216,17 @@ export function createFakeApi(initial: ListResponse = makeList([])): FakeApi {
     resume: (id) => call('resume', id),
     previewHandoff: (request) => call('previewHandoff', request),
     launchHandoff: (request) => call('launchHandoff', request),
+    usageSupported: () => call('usageSupported'),
+    usageLocal: (request) => call('usageLocal', request),
+    usageSubscription: (request) => call('usageSubscription', request),
+    usageToken: (request) => call('usageToken', request),
+    usageAccounts: (request) => call('usageAccounts', request),
+    addUsageAccount: (request) => call('addUsageAccount', request),
+    updateUsageAccount: (request) => call('updateUsageAccount', request),
+    removeUsageAccount: (id) => call('removeUsageAccount', id),
+    unhideUsageAccount: (id) => call('unhideUsageAccount', id),
+    launchUsageSignIn: (id) => call('launchUsageSignIn', id),
+    openUrl: (url) => call('openUrl', url),
     appInfo: () => call('appInfo'),
     setupStatus: () => call('setupStatus'),
     installRingleader: () => call('installRingleader'),

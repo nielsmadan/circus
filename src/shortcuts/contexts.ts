@@ -14,6 +14,7 @@ export const appContext = defineContext({
     goInbox: { displayName: 'Go to Inbox', defaults: 'mod+1' },
     goArchive: { displayName: 'Go to Archive', defaults: 'mod+2' },
     goHarvests: { displayName: 'Go to Harvests', defaults: 'mod+3' },
+    goUsage: { displayName: 'Go to Usage', defaults: 'mod+4' },
     openPalette: { displayName: 'Command palette', defaults: 'mod+k' },
   },
 });
@@ -91,6 +92,14 @@ export const confirmDialogContext = defineContext({
   },
 });
 
+export const accountDialogContext = defineContext({
+  id: 'account.dialog',
+  displayName: 'Account',
+  actions: {
+    close: { displayName: 'Close', defaults: 'escape' },
+  },
+});
+
 export const agentPickerContext = defineContext({
   id: 'agent.picker',
   displayName: 'Choose an agent',
@@ -110,7 +119,9 @@ export const paletteContext = defineContext({
 export type InboxListAction = (typeof inboxListContext.actionIds)[number];
 
 export const MODAL_CONTEXT_IDS: ReadonlySet<string> = new Set(
-  [snoozeDialogContext, agentPickerContext, confirmDialogContext].map((context) => context.id),
+  [snoozeDialogContext, agentPickerContext, confirmDialogContext, accountDialogContext].map(
+    (context) => context.id,
+  ),
 );
 
 export function isModalOpen(snapshot: RegistrySnapshot): boolean {
@@ -123,6 +134,7 @@ export const ALL_CONTEXTS: readonly ShortcutContext[] = [
   snoozeDialogContext,
   agentPickerContext,
   confirmDialogContext,
+  accountDialogContext,
   paletteContext,
 ];
 

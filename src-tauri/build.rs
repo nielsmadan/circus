@@ -21,6 +21,17 @@ fn main() {
             "save_setup_prefs",
             "install_presence",
             "install_agent_extras",
+            "usage_supported",
+            "rl_usage_local",
+            "rl_usage_subscription",
+            "rl_usage_token",
+            "rl_usage_accounts",
+            "rl_usage_account_add",
+            "rl_usage_account_update",
+            "rl_usage_account_remove",
+            "rl_usage_account_unhide",
+            "launch_usage_sign_in",
+            "open_url",
         ]),
     ))
     .expect("Tauri build");

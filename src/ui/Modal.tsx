@@ -58,7 +58,9 @@ export function Modal({
       return;
     }
     if (event.key !== 'Tab') return;
-    const controls = Array.from(panelRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
+    const controls = Array.from(
+      panelRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [],
+    ).filter((control) => control.tabIndex >= 0);
     const target = nextFocus(controls, document.activeElement, event.shiftKey);
     if (target) {
       event.preventDefault();

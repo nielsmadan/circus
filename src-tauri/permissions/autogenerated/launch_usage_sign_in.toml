@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-launch-usage-sign-in"
+description = "Enables the launch_usage_sign_in command without any pre-configured scope."
+commands.allow = ["launch_usage_sign_in"]
+
+[[permission]]
+identifier = "deny-launch-usage-sign-in"
+description = "Denies the launch_usage_sign_in command without any pre-configured scope."
+commands.deny = ["launch_usage_sign_in"]

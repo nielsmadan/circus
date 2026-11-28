@@ -180,3 +180,75 @@ describe('createCircusApi', () => {
     expect(invoke).toHaveBeenCalledWith('close_cancel', {});
   });
 });
+
+describe('createCircusApi usage', () => {
+  it('asks whether usage is supported without decoding bytes', async () => {
+    const invoke = fakeInvoke(true);
+    await expect(createCircusApi(invoke, noListen).usageSupported()).resolves.toBe(true);
+    expect(invoke).toHaveBeenCalledWith('usage_supported', {});
+  });
+
+  it.each([
+    ['usageLocal', 'rl_usage_local', { since: null, by: 'day' }],
+    ['usageSubscription', 'rl_usage_subscription', { account: 'a', mode: 'cached' }],
+    ['usageToken', 'rl_usage_token', { account: 'a', report: 'key', days: 7 }],
+    [
+      'addUsageAccount',
+      'rl_usage_account_add',
+      { provider: 'droid', label: 'L', secrets: { api_key: 'k' } },
+    ],
+    ['updateUsageAccount', 'rl_usage_account_update', { id: 'a', secrets: { api_key: 'k' } }],
+  ] as const)(
+    'sends %s as one request to %s and decodes the document',
+    async (method, command, request) => {
+      const doc = { version: 1, kind: 'x' };
+      const invoke = fakeInvoke(bytes(doc));
+      const api = createCircusApi(invoke, noListen);
+      await expect((api[method] as (r: unknown) => Promise<unknown>)(request)).resolves.toEqual(
+        doc,
+      );
+      expect(invoke).toHaveBeenCalledWith(command, { request });
+    },
+  );
+
+  it('defaults the account list to the visible accounts and passes all through', async () => {
+    const invoke = fakeInvoke(bytes({ kind: 'usage_accounts' }));
+    const api = createCircusApi(invoke, noListen);
+    await api.usageAccounts();
+    await api.usageAccounts({ all: true });
+    expect(invoke.mock.calls).toEqual([
+      ['rl_usage_accounts', { request: {} }],
+      ['rl_usage_accounts', { request: { all: true } }],
+    ]);
+  });
+
+  it.each([
+    ['removeUsageAccount', 'rl_usage_account_remove'],
+    ['unhideUsageAccount', 'rl_usage_account_unhide'],
+  ] as const)('sends %s the id alone', async (method, command) => {
+    const invoke = fakeInvoke(bytes({ kind: 'usage_account' }));
+    await createCircusApi(invoke, noListen)[method]('abc');
+    expect(invoke).toHaveBeenCalledWith(command, { request: { id: 'abc' } });
+  });
+
+  it('launches sign-in and opens a url through plain commands', async () => {
+    const launch = { command: 'c', launched: true, via: 'iterm2' };
+    const invoke = vi.fn<InvokeFn>((command) =>
+      Promise.resolve(command === 'open_url' ? null : launch),
+    );
+    const api = createCircusApi(invoke, noListen);
+    await expect(api.launchUsageSignIn('abc')).resolves.toEqual(launch);
+    await expect(api.openUrl('https://openrouter.ai/settings/keys')).resolves.toBeUndefined();
+    expect(invoke.mock.calls).toEqual([
+      ['launch_usage_sign_in', { request: { id: 'abc' } }],
+      ['open_url', { url: 'https://openrouter.ai/settings/keys' }],
+    ]);
+  });
+
+  it('rejects an empty usage response as bad_output', async () => {
+    const invoke = fakeInvoke(new ArrayBuffer(0));
+    await expect(createCircusApi(invoke, noListen).usageAccounts()).rejects.toMatchObject({
+      kind: 'bad_output',
+    });
+  });
+});

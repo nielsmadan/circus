@@ -1,4 +1,19 @@
-import type { Home, ListResponse, NextStep, ScanSummary, SessionRow } from '../api/types';
+import type {
+  Account,
+  Home,
+  ListResponse,
+  NextStep,
+  ProviderResult,
+  RemoteReport,
+  ScanSummary,
+  SessionRow,
+  SubscriptionData,
+  UsageAccountOutcome,
+  UsageAccounts,
+  UsageDiagnostic,
+  UsageLocal,
+} from '../api/types';
+import { accountRef, CLAUDE_ID, makeProviderSetups } from './usageSeed';
 
 const BASE_ROW: SessionRow = {
   id: 'claude-code:s0',
@@ -124,4 +139,131 @@ export function makeScanSummary(overrides: Partial<ScanSummary> = {}): ScanSumma
     unavailable_sources: [],
     ...overrides,
   };
+}
+
+export function makeAccount(overrides: Partial<Account> = {}): Account {
+  return {
+    id: CLAUDE_ID,
+    label: 'Claude Code',
+    provider: 'claude',
+    origin: 'detected',
+    scope: 'subscription',
+    credential: 'claude_profile',
+    signed_in: null,
+    hidden: false,
+    created_at: null,
+    ...overrides,
+  };
+}
+
+export function makeUsageAccounts(
+  accounts: Account[] = [makeAccount()],
+  overrides: Partial<UsageAccounts> = {},
+): UsageAccounts {
+  return {
+    version: 1,
+    kind: 'usage_accounts',
+    accounts,
+    providers: makeProviderSetups(),
+    ...overrides,
+  };
+}
+
+export function makeAccountOutcome(
+  overrides: Partial<UsageAccountOutcome> = {},
+): UsageAccountOutcome {
+  return {
+    version: 1,
+    kind: 'usage_account',
+    status: 'ok',
+    account: makeAccount(),
+    code: 'ok',
+    message: 'done',
+    ...overrides,
+  };
+}
+
+export function makeUsageLocal(overrides: Partial<UsageLocal> = {}): UsageLocal {
+  return {
+    version: 1,
+    kind: 'usage_local',
+    since: '2026-11-22',
+    until: null,
+    sources: ['claude', 'codex'],
+    total_tokens: 1917,
+    total_cost: 1.25,
+    cost_partial: false,
+    by: 'project',
+    per_day: { '2026-11-27': 670, '2026-11-28': 1247 },
+    rows: [
+      { key: 'alpha', tokens: 1340, records: 2, cost: 0.9 },
+      { key: 'beta', tokens: 577, records: 1, cost: 0.35 },
+    ],
+    ...overrides,
+  };
+}
+
+export function makeSubscriptionData(overrides: Partial<SubscriptionData> = {}): SubscriptionData {
+  return {
+    plan: null,
+    account_label: null,
+    windows: [
+      {
+        key: 'five_hour',
+        label: '5-hour',
+        used_percent: 42,
+        duration_minutes: 300,
+        resets_at: '2026-11-28T13:00:00+00:00',
+      },
+      {
+        key: 'seven_day',
+        label: 'Weekly',
+        used_percent: 10,
+        duration_minutes: 10080,
+        resets_at: '2026-12-02T09:00:00+00:00',
+      },
+    ],
+    ...overrides,
+  };
+}
+
+export function makeResult(
+  account: Account = makeAccount(),
+  overrides: Partial<ProviderResult> = {},
+): ProviderResult {
+  return {
+    provider: account.provider,
+    scope: 'subscription',
+    account: accountRef(account),
+    identity: null,
+    status: 'ok',
+    fetched_at: '2026-11-28T11:59:30+00:00',
+    cached: true,
+    stale: false,
+    data: makeSubscriptionData(),
+    diagnostic: null,
+    ...overrides,
+  };
+}
+
+export function makeReport(
+  account: Account = makeAccount(),
+  results: ProviderResult[] = [makeResult(account)],
+  overrides: Partial<RemoteReport> = {},
+): RemoteReport {
+  return {
+    version: 1,
+    kind: account.scope === 'token' ? 'token' : 'subscription',
+    account: accountRef(account),
+    diagnostic: null,
+    results,
+    ...overrides,
+  };
+}
+
+export function makeDiagnostic(
+  code: string,
+  extra: Partial<UsageDiagnostic> = {},
+): UsageDiagnostic {
+  return { code, message: `${code} message`, retry_at: null, ...extra };
 }

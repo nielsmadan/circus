@@ -11,10 +11,20 @@ import {
   type HandoffRequest,
   type HandoffResponse,
   type ListResponse,
+  type RemoteReport,
   type SetupPrefs,
   type SetupStatus,
   type TailsResponse,
   type TerminalLaunch,
+  type UsageAccountAddRequest,
+  type UsageAccountOutcome,
+  type UsageAccountUpdateRequest,
+  type UsageAccounts,
+  type UsageAccountsRequest,
+  type UsageLocal,
+  type UsageLocalRequest,
+  type UsageSubscriptionRequest,
+  type UsageTokenRequest,
 } from './types';
 
 const CLOSE_REQUESTED_EVENT = 'circus://close-requested';
@@ -51,6 +61,17 @@ export interface CircusApi {
   resume(id: string): Promise<TerminalLaunch>;
   previewHandoff(request: HandoffRequest): Promise<HandoffResponse>;
   launchHandoff(request: HandoffRequest): Promise<TerminalLaunch>;
+  usageSupported(): Promise<boolean>;
+  usageLocal(request: UsageLocalRequest): Promise<UsageLocal>;
+  usageSubscription(request: UsageSubscriptionRequest): Promise<RemoteReport>;
+  usageToken(request: UsageTokenRequest): Promise<RemoteReport>;
+  usageAccounts(request?: UsageAccountsRequest): Promise<UsageAccounts>;
+  addUsageAccount(request: UsageAccountAddRequest): Promise<UsageAccountOutcome>;
+  updateUsageAccount(request: UsageAccountUpdateRequest): Promise<UsageAccountOutcome>;
+  removeUsageAccount(id: string): Promise<UsageAccountOutcome>;
+  unhideUsageAccount(id: string): Promise<UsageAccountOutcome>;
+  launchUsageSignIn(id: string): Promise<TerminalLaunch>;
+  openUrl(url: string): Promise<void>;
   appInfo(): Promise<AppInfo>;
   setupStatus(): Promise<SetupStatus>;
   installRingleader(): Promise<SetupStatus>;
@@ -122,6 +143,26 @@ export function createCircusApi(
     previewHandoff: async (request) =>
       (await document('rl_handoff_preview', { request })) as HandoffResponse,
     launchHandoff: async (request) => (await call('launch_handoff', { request })) as TerminalLaunch,
+    usageSupported: async () => (await call('usage_supported', {})) as boolean,
+    usageLocal: async (request) => (await document('rl_usage_local', { request })) as UsageLocal,
+    usageSubscription: async (request) =>
+      (await document('rl_usage_subscription', { request })) as RemoteReport,
+    usageToken: async (request) => (await document('rl_usage_token', { request })) as RemoteReport,
+    usageAccounts: async (request = {}) =>
+      (await document('rl_usage_accounts', { request })) as UsageAccounts,
+    addUsageAccount: async (request) =>
+      (await document('rl_usage_account_add', { request })) as UsageAccountOutcome,
+    updateUsageAccount: async (request) =>
+      (await document('rl_usage_account_update', { request })) as UsageAccountOutcome,
+    removeUsageAccount: async (id) =>
+      (await document('rl_usage_account_remove', { request: { id } })) as UsageAccountOutcome,
+    unhideUsageAccount: async (id) =>
+      (await document('rl_usage_account_unhide', { request: { id } })) as UsageAccountOutcome,
+    launchUsageSignIn: async (id) =>
+      (await call('launch_usage_sign_in', { request: { id } })) as TerminalLaunch,
+    openUrl: async (url) => {
+      await call('open_url', { url });
+    },
     appInfo: async () => (await call('app_info', {})) as AppInfo,
     setupStatus: async () => (await call('setup_status', {})) as SetupStatus,
     installRingleader: async () => (await call('install_ringleader', {})) as SetupStatus,

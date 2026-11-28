@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::{self, Resolved};
 use crate::contract::{InstallState, RlSource, SetupPrefs, SetupStatus};
 use crate::error::{CircusError, ErrorKind};
-use crate::process::{self, OnDeadline, ProcessOutput, ProcessRunner, ProcessSpec, RunError};
+use crate::process::{self, ProcessOutput, ProcessRunner, ProcessSpec, RunError};
 use crate::{cache, rl};
 
 const SETUP_FILE: &str = "setup.json";
@@ -44,14 +44,70 @@ pub fn manifest() -> &'static Manifest {
     MANIFEST.get_or_init(|| serde_json::from_str(MANIFEST_JSON).expect("ringleader.json is valid"))
 }
 
-pub type Version = (u64, u64, u64);
+pub const USAGE_MINIMUM: &str = "0.3.0.dev0";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Version {
+    pub release: (u64, u64, u64),
+    pub dev: Option<u64>,
+}
+
+impl Version {
+    pub const fn new(major: u64, minor: u64, patch: u64) -> Self {
+        Self {
+            release: (major, minor, patch),
+            dev: None,
+        }
+    }
+}
+
+impl Ord for Version {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        use std::cmp::Ordering;
+        self.release
+            .cmp(&other.release)
+            .then_with(|| match (self.dev, other.dev) {
+                (None, None) => Ordering::Equal,
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (Some(mine), Some(theirs)) => mine.cmp(&theirs),
+            })
+    }
+}
+
+impl PartialOrd for Version {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl std::fmt::Display for Version {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (major, minor, patch) = self.release;
+        write!(f, "{major}.{minor}.{patch}")?;
+        match self.dev {
+            Some(dev) => write!(f, ".dev{dev}"),
+            None => Ok(()),
+        }
+    }
+}
 
 pub fn parse_version(text: &str) -> Option<Version> {
     let word = text.split_whitespace().last()?;
     let core = word.split(['+', '-']).next()?;
-    let mut parts = core.split('.').map(|part| part.parse::<u64>().ok());
-    let version = (parts.next()??, parts.next()??, parts.next()??);
-    parts.next().is_none().then_some(version)
+    let mut parts = core.split('.');
+    let mut number = || parts.next()?.parse::<u64>().ok();
+    let release = (number()?, number()?, number()?);
+    let dev = match parts.next() {
+        None => None,
+        Some(part) => Some(part.strip_prefix("dev")?.parse::<u64>().ok()?),
+    };
+    parts.next().is_none().then_some(Version { release, dev })
+}
+
+pub fn usage_supported(installed: Option<Version>) -> bool {
+    let minimum = parse_version(USAGE_MINIMUM).expect("usage minimum");
+    installed.is_some_and(|version| version >= minimum)
 }
 
 fn classify(installed: Option<Version>, minimum: Version, latest: Version) -> InstallState {
@@ -168,9 +224,8 @@ fn tool_spec(
         program: program.to_string(),
         args: args.iter().map(|arg| (*arg).to_string()).collect(),
         path_env: path_env.map(str::to_string),
-        extra_env: Vec::new(),
         timeout,
-        on_deadline: OnDeadline::Terminate,
+        ..ProcessSpec::default()
     }
 }
 
@@ -275,7 +330,7 @@ pub fn status(
     let latest = parse_version(&manifest.latest).expect("manifest latest");
     SetupStatus {
         state: classify(installed, minimum, latest),
-        installed: installed.map(|(major, minor, patch)| format!("{major}.{minor}.{patch}")),
+        installed: installed.map(|version| version.to_string()),
         minimum: manifest.minimum.clone(),
         latest: manifest.latest.clone(),
         uv_available: uv.is_some(),
@@ -702,31 +757,71 @@ mod tests {
 
     #[test]
     fn parse_version_reads_the_last_word_and_ignores_build_suffixes() {
-        assert_eq!(parse_version("rl 0.2.0\n"), Some((0, 2, 0)));
-        assert_eq!(parse_version("1.10.3+dev"), Some((1, 10, 3)));
+        assert_eq!(parse_version("rl 0.2.0\n"), Some(Version::new(0, 2, 0)));
+        assert_eq!(parse_version("1.10.3+dev"), Some(Version::new(1, 10, 3)));
         assert_eq!(parse_version("rl 0.2"), None);
         assert_eq!(parse_version("rl 0.2.0.1"), None);
+        assert_eq!(parse_version("rl 0.2.0.dev"), None);
+        assert_eq!(parse_version("rl 0.2.0.dev1.dev2"), None);
         assert_eq!(parse_version(""), None);
     }
 
     #[test]
+    fn parse_version_reads_a_dev_release_and_orders_it_before_its_final() {
+        let dev = parse_version("rl 0.3.0.dev0\n").expect("dev release");
+        assert_eq!(
+            dev,
+            Version {
+                release: (0, 3, 0),
+                dev: Some(0)
+            }
+        );
+        assert_eq!(dev.to_string(), "0.3.0.dev0");
+        assert!(Version::new(0, 2, 9) < dev);
+        assert!(dev < parse_version("0.3.0.dev1").expect("dev1"));
+        assert!(dev < Version::new(0, 3, 0));
+    }
+
+    #[test]
+    fn usage_needs_the_dev_release_of_0_3_0_or_later() {
+        assert!(!usage_supported(None));
+        assert!(!usage_supported(parse_version("rl 0.2.0")));
+        assert!(!usage_supported(parse_version("rl 0.2.99")));
+        assert!(usage_supported(parse_version("rl 0.3.0.dev0")));
+        assert!(usage_supported(parse_version("rl 0.3.0")));
+        assert!(usage_supported(parse_version("rl 1.0.0")));
+    }
+
+    #[test]
+    fn a_dev_install_is_reported_with_its_dev_suffix() {
+        let shown = status(
+            parse_version("rl 0.3.0.dev0"),
+            None,
+            InstallPolicy::Allowed,
+            &pinned(HASH),
+        );
+        assert_eq!(shown.installed.as_deref(), Some("0.3.0.dev0"));
+        assert_eq!(shown.state, InstallState::Outdated);
+    }
+
+    #[test]
     fn classify_orders_missing_too_old_outdated_and_current() {
-        let (minimum, latest) = ((0, 2, 0), (0, 3, 1));
+        let (minimum, latest) = (Version::new(0, 2, 0), Version::new(0, 3, 1));
         assert_eq!(classify(None, minimum, latest), InstallState::Missing);
         assert_eq!(
-            classify(Some((0, 1, 9)), minimum, latest),
+            classify(Some(Version::new(0, 1, 9)), minimum, latest),
             InstallState::TooOld
         );
         assert_eq!(
-            classify(Some((0, 2, 0)), minimum, latest),
+            classify(Some(Version::new(0, 2, 0)), minimum, latest),
             InstallState::Outdated
         );
         assert_eq!(
-            classify(Some((0, 3, 1)), minimum, latest),
+            classify(Some(Version::new(0, 3, 1)), minimum, latest),
             InstallState::Current
         );
         assert_eq!(
-            classify(Some((1, 0, 0)), minimum, latest),
+            classify(Some(Version::new(1, 0, 0)), minimum, latest),
             InstallState::Current
         );
     }
@@ -750,7 +845,7 @@ mod tests {
     fn status_reports_the_found_uv_and_the_installed_version() {
         let uv = Uv(PathBuf::from("/h/.local/bin/uv"));
         let shown = status(
-            Some((0, 2, 0)),
+            Some(Version::new(0, 2, 0)),
             Some(&uv),
             InstallPolicy::Allowed,
             &pinned(HASH),
@@ -765,7 +860,7 @@ mod tests {
         let runner = FakeRunner::new(vec![ok("rl 0.2.0\n")]);
         assert_eq!(
             installed_version(&runner, &resolved(RlSource::Fallback)),
-            Some((0, 2, 0))
+            Some(Version::new(0, 2, 0))
         );
         assert_eq!(runner.argvs(), vec![vec!["/u/bin/rl", "--version"]]);
     }

@@ -1,4 +1,5 @@
 import type { SessionRow } from '../api/types';
+import { isoDay } from '../lib/isoDay';
 import { DAY_MS, localDayNumber } from '../localDay';
 import { compareStrings, mtimeOf, type ProjectCount, type RowIndex } from './derive';
 import {
@@ -221,10 +222,6 @@ function weekday(day: number): number {
 function firstOfMonth(day: number, months = 0): number {
   const at = new Date(day * DAY_MS);
   return Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + months, 1) / DAY_MS;
-}
-
-function isoDay(day: number): string {
-  return new Date(day * DAY_MS).toISOString().slice(0, 10);
 }
 
 interface Period {

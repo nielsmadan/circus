@@ -9,6 +9,13 @@ import {
   type SetupStatus,
 } from '../api/types';
 
+export interface UsageUpdate {
+  readonly updating: boolean;
+  readonly disabled: boolean;
+  readonly error: CircusError | null;
+  readonly onUpdate: () => void;
+}
+
 export type SetupBusy = 'ringleader' | 'uv' | 'finishing' | null;
 
 export type SetupStep = 'status' | 'prefs' | 'ringleader' | 'uv' | 'finishing';
@@ -49,6 +56,21 @@ export function offersUpdate(
   prefs: SetupPrefs | null,
 ): status is InstalledStatus {
   return status?.state === 'outdated' && prefs !== null && prefs.onboarded && prefs.prompt_updates;
+}
+
+export function usageUpdate(
+  status: SetupStatus | null,
+  busy: SetupBusy,
+  failure: SetupFailure | null,
+  onUpdate: () => void,
+): UsageUpdate | null {
+  if (status?.state !== 'outdated') return null;
+  return {
+    updating: busy === 'ringleader',
+    disabled: busy !== null || !status.can_install,
+    error: failure?.step === 'ringleader' ? failure.error : null,
+    onUpdate,
+  };
 }
 
 const attempt = (step: () => Promise<void>): Promise<CircusError | null> =>

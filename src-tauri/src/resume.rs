@@ -17,13 +17,25 @@ pub fn resume_command_line(rl_command: &[String], id: &str) -> Result<String, Ci
         .map_err(|error| CircusError::invalid(format!("cannot quote the resume command: {error}")))
 }
 
+fn rl_command_line(
+    rl_command: &[String],
+    args: &[String],
+    what: &str,
+) -> Result<String, CircusError> {
+    shlex::try_join(rl_command.iter().chain(args).map(String::as_str))
+        .map_err(|error| CircusError::invalid(format!("cannot quote the {what} command: {error}")))
+}
+
 pub fn handoff_command_line(
     rl_command: &[String],
     req: &HandoffRequest,
 ) -> Result<String, CircusError> {
     let args = rl::handoff_args(req, rl::HandoffMode::Launch)?;
-    shlex::try_join(rl_command.iter().chain(&args).map(String::as_str))
-        .map_err(|error| CircusError::invalid(format!("cannot quote the handoff command: {error}")))
+    rl_command_line(rl_command, &args, "handoff")
+}
+
+pub fn usage_sign_in_command_line(rl_command: &[String], id: &str) -> Result<String, CircusError> {
+    rl_command_line(rl_command, &rl::usage::usage_sign_in_args(id)?, "sign-in")
 }
 
 pub fn applescript_string(text: &str) -> String {
@@ -72,10 +84,9 @@ pub fn launch_spec(
     let spec = ProcessSpec {
         program,
         args,
-        path_env: None,
-        extra_env: Vec::new(),
         timeout,
         on_deadline,
+        ..ProcessSpec::default()
     };
     Ok((spec, via))
 }
@@ -169,6 +180,21 @@ pub fn launch_handoff<R: ProcessRunner>(
     launch_line(
         runner,
         handoff_command_line(rl_command, req)?,
+        terminal_command,
+        dry_run,
+    )
+}
+
+pub fn launch_usage_sign_in<R: ProcessRunner>(
+    runner: &R,
+    rl_command: &[String],
+    id: &str,
+    terminal_command: Option<&[String]>,
+    dry_run: bool,
+) -> Result<TerminalLaunch, CircusError> {
+    launch_line(
+        runner,
+        usage_sign_in_command_line(rl_command, id)?,
         terminal_command,
         dry_run,
     )
@@ -540,6 +566,37 @@ mod tests {
         let runner = FakeRunner::exiting(0, "");
         let error = launch_with(&runner, "claude-code:a\nb", false).expect_err("invalid");
         assert_eq!(error.kind, ErrorKind::InvalidArgument);
+        assert_eq!(runner.spawned(), 0);
+    }
+
+    #[test]
+    fn a_usage_sign_in_launches_the_account_sign_in_with_the_id_after_the_separator() {
+        let runner = FakeRunner::exiting(0, "");
+        let dry = launch_usage_sign_in(&runner, &rl_command(), "codex-0123456789ab", None, true)
+            .expect("dry run");
+        assert_eq!(
+            dry.command,
+            "/w/.venv/bin/rl usage account sign-in -- codex-0123456789ab"
+        );
+        assert!(!dry.launched);
+        assert_eq!(runner.spawned(), 0);
+        let launched =
+            launch_usage_sign_in(&runner, &rl_command(), "codex-0123456789ab", None, false)
+                .expect("launches");
+        assert!(launched.launched);
+        assert_eq!(runner.spawned(), 1);
+        let script = &runner.specs.lock().expect("specs")[0].args[1];
+        assert!(script.contains("rl usage account sign-in -- codex-0123456789ab"));
+    }
+
+    #[test]
+    fn a_usage_sign_in_with_an_unpassable_id_spawns_nothing() {
+        let runner = FakeRunner::exiting(0, "");
+        for id in ["--json", "-x", "Codex", "a b", ""] {
+            let error =
+                launch_usage_sign_in(&runner, &rl_command(), id, None, false).expect_err("invalid");
+            assert_eq!(error.kind, ErrorKind::InvalidArgument, "{id:?}");
+        }
         assert_eq!(runner.spawned(), 0);
     }
 

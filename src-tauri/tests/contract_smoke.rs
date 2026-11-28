@@ -1,8 +1,14 @@
 use circus_lib::config::Resolved;
 use circus_lib::contract::{DecideRequest, DecisionAction, HandoffRequest, TailsRequest};
+use circus_lib::contract::{
+    ReportMode, TokenReport, UsageAccountAddRequest, UsageAccountRequest,
+    UsageAccountUpdateRequest, UsageAccountsRequest, UsageGrouping, UsageLocalRequest,
+    UsageSubscriptionRequest, UsageTokenRequest,
+};
 use circus_lib::contract::{RlSource, ShellProbeState};
 use circus_lib::process::SystemRunner;
 use circus_lib::rl::RlClient;
+use circus_lib::secret::Secret;
 use circus_lib::setup;
 use serde_json::Value;
 
@@ -239,4 +245,221 @@ fn rl_json_contract_against_the_sandbox_world() {
     let rewake = decide(DecisionAction::Wake);
     assert_eq!(rewake["status"], "ok", "{rewake}");
     assert_eq!(rewake["wrote"], false, "{rewake}");
+}
+
+fn accounts(rl: &RlClient<SystemRunner>, all: bool) -> Vec<Value> {
+    let listed = json(
+        &rl.usage_accounts(&UsageAccountsRequest { all })
+            .expect("account list"),
+    );
+    assert_eq!(listed["kind"], "usage_accounts", "{listed}");
+    listed["accounts"].as_array().expect("accounts").clone()
+}
+
+fn account_with(accounts: &[Value], provider: &str, origin: &str) -> Value {
+    accounts
+        .iter()
+        .find(|account| account["provider"] == provider && account["origin"] == origin)
+        .unwrap_or_else(|| panic!("a {origin} {provider} account in {accounts:?}"))
+        .clone()
+}
+
+fn secrets(json: &str) -> Secret {
+    serde_json::from_str(json).expect("secret fields")
+}
+
+#[test]
+#[ignore = "needs the synthetic world; run by `just smoke-sandbox`"]
+fn usage_json_contract_against_the_sandbox_world() {
+    let (rl, world) = sandbox_client();
+    let secret_file = std::env::var("RINGLEADER_USAGE_SECRET_FILE").unwrap_or_default();
+    assert!(
+        secret_file.starts_with(&format!("{world}/")),
+        "the secret store {secret_file:?} is outside the world {world}; refusing to write"
+    );
+
+    let command = shlex::split(&std::env::var("CIRCUS_RL").expect("CIRCUS_RL")).expect("words");
+    let resolved = Resolved {
+        command,
+        source: RlSource::Env,
+        path_env: std::env::var("PATH").ok(),
+        probe: ShellProbeState::Skipped,
+    };
+    assert!(setup::usage_supported(setup::installed_version(
+        &SystemRunner,
+        &resolved
+    )));
+
+    let local = json(
+        &rl.usage_local(&UsageLocalRequest {
+            since: None,
+            by: UsageGrouping::Project,
+        })
+        .expect("local"),
+    );
+    assert_eq!(local["version"], 1, "{local}");
+    assert_eq!(local["by"], "project", "{local}");
+    assert!(local["rows"].is_array(), "{local}");
+    let by_day = json(
+        &rl.usage_local(&UsageLocalRequest {
+            since: Some("2000-01-01".to_string()),
+            by: UsageGrouping::Day,
+        })
+        .expect("local since"),
+    );
+    assert_eq!(by_day["since"], "2000-01-01", "{by_day}");
+    assert_eq!(by_day["by"], "day", "{by_day}");
+
+    let listed = accounts(&rl, false);
+    let claude = account_with(&listed, "claude", "detected");
+    let team = account_with(&listed, "openrouter", "added");
+    assert_eq!(claude["credential"], "claude_profile", "{claude}");
+    assert_eq!(team["label"], "Team key", "{team}");
+    let claude_id = text(&claude, "id");
+    let team_id = text(&team, "id");
+
+    let subscription = json(
+        &rl.usage_subscription(&UsageSubscriptionRequest {
+            account: claude_id.clone(),
+            mode: ReportMode::Cached,
+        })
+        .expect("subscription"),
+    );
+    assert_eq!(subscription["diagnostic"], Value::Null, "{subscription}");
+    let result = &subscription["results"][0];
+    assert_eq!(result["status"], "ok", "{subscription}");
+    assert_eq!(result["account"]["id"], Value::String(claude_id.clone()));
+    assert!(result["data"]["windows"].is_array(), "{subscription}");
+
+    let token = json(
+        &rl.usage_token(&UsageTokenRequest {
+            account: team_id.clone(),
+            mode: ReportMode::Cached,
+            report: Some(TokenReport::All),
+            days: None,
+        })
+        .expect("token"),
+    );
+    let statuses: Vec<(String, String)> = token["results"]
+        .as_array()
+        .expect("results")
+        .iter()
+        .map(|result| (text(result, "scope"), text(result, "status")))
+        .collect();
+    assert_eq!(
+        statuses,
+        [("key", "ok"), ("activity", "uncached"), ("credits", "ok")]
+            .map(|(scope, status)| (scope.to_string(), status.to_string()))
+            .to_vec(),
+        "{token}"
+    );
+
+    let wrong_scope = json(
+        &rl.usage_subscription(&UsageSubscriptionRequest {
+            account: team_id.clone(),
+            mode: ReportMode::Cached,
+        })
+        .expect("wrong scope"),
+    );
+    assert_eq!(
+        wrong_scope["diagnostic"]["code"], "wrong_scope",
+        "{wrong_scope}"
+    );
+    assert_eq!(wrong_scope["results"], serde_json::json!([]));
+
+    let added = json(
+        &rl.usage_account_add(&UsageAccountAddRequest {
+            provider: "droid".to_string(),
+            label: "Smoke".to_string(),
+            secrets: secrets(r#"{"api_key":"fk-smoke-world-1"}"#),
+        })
+        .expect("add"),
+    );
+    assert_eq!(added["status"], "ok", "{added}");
+    assert_eq!(added["account"]["provider"], "droid", "{added}");
+    assert_eq!(added["account"]["origin"], "added", "{added}");
+    let droid_id = text(&added["account"], "id");
+    assert!(!added.to_string().contains("fk-smoke-world"), "{added}");
+
+    let duplicate = json(
+        &rl.usage_account_add(&UsageAccountAddRequest {
+            provider: "droid".to_string(),
+            label: "smoke".to_string(),
+            secrets: secrets(r#"{"api_key":"fk-smoke-world-2"}"#),
+        })
+        .expect("duplicate add"),
+    );
+    assert_eq!(duplicate["status"], "refused", "{duplicate}");
+    assert_eq!(duplicate["code"], "duplicate_label", "{duplicate}");
+
+    let updated = json(
+        &rl.usage_account_update(&UsageAccountUpdateRequest {
+            id: droid_id.clone(),
+            secrets: secrets(r#"{"api_key":"fk-smoke-world-3"}"#),
+        })
+        .expect("update"),
+    );
+    assert_eq!(updated["status"], "ok", "{updated}");
+    assert_eq!(updated["account"]["id"], Value::String(droid_id.clone()));
+
+    let not_updatable = json(
+        &rl.usage_account_update(&UsageAccountUpdateRequest {
+            id: claude_id.clone(),
+            secrets: secrets(r#"{"api_key":"fk-smoke-world-4"}"#),
+        })
+        .expect("update detected"),
+    );
+    assert_eq!(not_updatable["code"], "not_updatable", "{not_updatable}");
+
+    let removed = json(
+        &rl.usage_account_remove(&UsageAccountRequest {
+            id: droid_id.clone(),
+        })
+        .expect("remove"),
+    );
+    assert_eq!(removed["status"], "ok", "{removed}");
+    let ids: Vec<String> = accounts(&rl, true)
+        .iter()
+        .map(|account| text(account, "id"))
+        .collect();
+    assert!(!ids.contains(&droid_id), "{ids:?}");
+
+    let unknown = json(
+        &rl.usage_account_remove(&UsageAccountRequest { id: droid_id })
+            .expect("remove again"),
+    );
+    assert_eq!(unknown["code"], "unknown_account", "{unknown}");
+
+    let hidden = json(
+        &rl.usage_account_remove(&UsageAccountRequest {
+            id: claude_id.clone(),
+        })
+        .expect("hide"),
+    );
+    assert_eq!(hidden["status"], "ok", "{hidden}");
+    assert_eq!(hidden["account"]["hidden"], true, "{hidden}");
+    let visible: Vec<String> = accounts(&rl, false)
+        .iter()
+        .map(|account| text(account, "id"))
+        .collect();
+    assert_eq!(visible, std::slice::from_ref(&team_id), "{visible:?}");
+    let with_hidden = accounts(&rl, true);
+    assert_eq!(
+        account_with(&with_hidden, "claude", "detected")["hidden"],
+        true
+    );
+
+    let unhidden = json(
+        &rl.usage_account_unhide(&UsageAccountRequest {
+            id: claude_id.clone(),
+        })
+        .expect("unhide"),
+    );
+    assert_eq!(unhidden["status"], "ok", "{unhidden}");
+    assert_eq!(unhidden["account"]["hidden"], false, "{unhidden}");
+    let restored: Vec<String> = accounts(&rl, false)
+        .iter()
+        .map(|account| text(account, "id"))
+        .collect();
+    assert_eq!(restored, [claude_id, team_id], "{restored:?}");
 }

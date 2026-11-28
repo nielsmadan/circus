@@ -1,4 +1,5 @@
 pub mod appearance;
+pub mod browser;
 pub mod cache;
 pub mod close;
 pub mod commands;
@@ -8,6 +9,7 @@ pub mod error;
 pub mod process;
 pub mod resume;
 pub mod rl;
+pub mod secret;
 pub mod setup;
 
 use std::path::PathBuf;
@@ -300,6 +302,17 @@ pub fn run() {
             commands::setup::save_setup_prefs,
             commands::setup::install_presence,
             commands::setup::install_agent_extras,
+            commands::usage::usage_supported,
+            commands::usage::rl_usage_local,
+            commands::usage::rl_usage_subscription,
+            commands::usage::rl_usage_token,
+            commands::usage::rl_usage_accounts,
+            commands::usage::rl_usage_account_add,
+            commands::usage::rl_usage_account_update,
+            commands::usage::rl_usage_account_remove,
+            commands::usage::rl_usage_account_unhide,
+            commands::usage::launch_usage_sign_in,
+            commands::usage::open_url,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Circus");

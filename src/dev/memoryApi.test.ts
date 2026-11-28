@@ -552,3 +552,229 @@ describe('createMemoryApi setup', () => {
     expect(await settle(api.setupPrefs())).toEqual({ onboarded: true, prompt_updates: false });
   });
 });
+
+describe('createMemoryApi usage', () => {
+  const NOW = new Date(2026, 10, 28, 12, 0).getTime();
+  const LATENCY_MS = 10;
+  let api: ReturnType<typeof createMemoryApi>;
+
+  beforeEach(() => {
+    vi.setSystemTime(NOW);
+    api = createMemoryApi(seed, { latencyMs: LATENCY_MS });
+  });
+
+  const run = async <T>(pending: Promise<T>) => {
+    await vi.advanceTimersByTimeAsync(50);
+    return pending;
+  };
+  const accounts = async (all = false) => (await run(api.usageAccounts({ all }))).accounts;
+  const idOf = async (label: string) => {
+    const found = (await accounts(true)).find((entry) => entry.label === label);
+    if (found === undefined) throw new Error(`no seeded account ${label}`);
+    return found.id;
+  };
+
+  it('lists the seeded accounts in provider order', async () => {
+    const doc = await run(api.usageAccounts());
+    expect(doc.accounts.map((a) => [a.provider, a.label, a.origin, a.credential])).toEqual([
+      ['claude', 'Claude Code', 'detected', 'claude_profile'],
+      ['codex', 'Codex', 'detected', 'codex_home'],
+      ['codex', 'Second home', 'added', 'codex_home'],
+      ['droid', 'Factory key', 'added', 'token'],
+      ['openrouter', 'OpenRouter (environment)', 'detected', 'environment'],
+      ['openrouter', 'Team key', 'added', 'token'],
+    ]);
+    expect(doc.accounts.find((a) => a.label === 'Second home')?.signed_in).toBe(false);
+    expect(doc.providers.map((p) => p.provider)).toEqual([
+      'codex',
+      'droid',
+      'opencode-go',
+      'openrouter',
+    ]);
+  });
+
+  it('reports Claude from its capture, unchanged by a refresh', async () => {
+    const id = await idOf('Claude Code');
+    const first = (await run(api.usageSubscription({ account: id, mode: 'refresh' }))).results[0];
+    const second = (await run(api.usageSubscription({ account: id, mode: 'refresh' }))).results[0];
+    expect(first).toMatchObject({ status: 'ok', cached: true, stale: false });
+    expect(second?.fetched_at).toBe(first?.fetched_at);
+    expect(first?.fetched_at).toBe(new Date(NOW - 90_000).toISOString());
+  });
+
+  it('marks the Claude capture stale once it is older than ten minutes', async () => {
+    const id = await idOf('Claude Code');
+    vi.setSystemTime(NOW + 11 * 60_000);
+    const [result] = (await run(api.usageSubscription({ account: id, mode: 'cached' }))).results;
+    expect(result).toMatchObject({ status: 'ok', cached: true, stale: true });
+  });
+
+  it('moves fetched_at on a refresh and reuses the saved report otherwise', async () => {
+    const id = await idOf('Codex');
+    const before = (await run(api.usageSubscription({ account: id, mode: 'cached' }))).results[0];
+    expect(before).toMatchObject({
+      cached: true,
+      fetched_at: new Date(NOW - 1_200_000).toISOString(),
+    });
+    vi.setSystemTime(NOW + 60_000);
+    const reused = (await run(api.usageSubscription({ account: id }))).results[0];
+    expect(reused?.fetched_at).toBe(before?.fetched_at);
+    const issued = Date.now();
+    const refreshed = (await run(api.usageSubscription({ account: id, mode: 'refresh' })))
+      .results[0];
+    expect(refreshed).toMatchObject({
+      cached: false,
+      fetched_at: new Date(issued + LATENCY_MS).toISOString(),
+    });
+    const after = (await run(api.usageSubscription({ account: id, mode: 'cached' }))).results[0];
+    expect(after?.fetched_at).toBe(refreshed?.fetched_at);
+  });
+
+  it('answers a Codex home without a login as not signed in', async () => {
+    const id = await idOf('Second home');
+    const [result] = (await run(api.usageSubscription({ account: id, mode: 'refresh' }))).results;
+    expect(result).toMatchObject({
+      status: 'not_configured',
+      data: null,
+      diagnostic: { code: 'not_signed_in' },
+    });
+  });
+
+  it('rate limits the Factory key on a fetch but serves its saved report cached', async () => {
+    const id = await idOf('Factory key');
+    const issued = Date.now();
+    const [limited] = (await run(api.usageSubscription({ account: id, mode: 'refresh' }))).results;
+    expect(limited).toMatchObject({
+      status: 'error',
+      cached: true,
+      stale: true,
+      diagnostic: {
+        code: 'rate_limited',
+        retry_at: new Date(issued + LATENCY_MS + 300_000).toISOString(),
+      },
+    });
+    expect(limited?.data).not.toBeNull();
+    const [saved] = (await run(api.usageSubscription({ account: id, mode: 'cached' }))).results;
+    expect(saved).toMatchObject({ status: 'ok', cached: true, stale: false });
+  });
+
+  it('reports an account with no saved report as uncached, then fetches it', async () => {
+    const id = await idOf('Team key');
+    const cached = (await run(api.usageToken({ account: id, mode: 'cached' }))).results;
+    expect(cached.map((r) => [r.scope, r.status, r.diagnostic?.code])).toEqual([
+      ['key', 'uncached', 'cache_miss'],
+      ['activity', 'uncached', 'cache_miss'],
+      ['credits', 'uncached', 'cache_miss'],
+    ]);
+    const fetched = (await run(api.usageToken({ account: id, report: 'credits' }))).results;
+    expect(fetched.map((r) => [r.scope, r.status])).toEqual([['credits', 'ok']]);
+  });
+
+  it('refuses a report for an unknown account or the wrong scope', async () => {
+    const droid = await idOf('Factory key');
+    const unknown = await run(api.usageSubscription({ account: 'nope' }));
+    expect(unknown).toMatchObject({
+      account: null,
+      results: [],
+      diagnostic: { code: 'unknown_account' },
+    });
+    const invalid = await run(api.usageSubscription({ account: '-bad' }));
+    expect(invalid.diagnostic?.code).toBe('invalid_account_id');
+    const wrong = await run(api.usageToken({ account: droid }));
+    expect(wrong).toMatchObject({ results: [], diagnostic: { code: 'wrong_scope' } });
+  });
+
+  it('adds a key account that then reports through the same api', async () => {
+    const added = await run(
+      api.addUsageAccount({
+        provider: 'opencode-go',
+        label: 'Side',
+        secrets: { api_key: 'oc-123' },
+      }),
+    );
+    expect(added).toMatchObject({ status: 'ok', code: 'ok' });
+    const id = added.account?.id ?? '';
+    expect(id).toMatch(/^[a-z0-9][a-z0-9-]{0,63}$/);
+    const [result] = (await run(api.usageSubscription({ account: id }))).results;
+    expect(result?.data).toMatchObject({ plan: 'Go' });
+    expect((await accounts()).map((a) => a.label)).toContain('Side');
+  });
+
+  it('adds a Codex home that is not signed in', async () => {
+    const added = await run(
+      api.addUsageAccount({ provider: 'codex', label: 'Fresh', secrets: {} }),
+    );
+    expect(added.account).toMatchObject({ credential: 'codex_home', signed_in: false });
+  });
+
+  it('refuses an add the way the real list does, leaving the accounts as they were', async () => {
+    const before = await accounts(true);
+    const outcome = await run(
+      api.addUsageAccount({ provider: 'droid', label: 'factory KEY', secrets: { api_key: 'k' } }),
+    );
+    expect(outcome).toMatchObject({ status: 'refused', account: null, code: 'duplicate_label' });
+    expect(await accounts(true)).toEqual(before);
+  });
+
+  it('updates an added key account and refuses a detected one', async () => {
+    const droid = await idOf('Factory key');
+    expect(
+      await run(api.updateUsageAccount({ id: droid, secrets: { api_key: 'new' } })),
+    ).toMatchObject({
+      status: 'ok',
+      account: { id: droid },
+    });
+    const refused = await run(
+      api.updateUsageAccount({ id: await idOf('Claude Code'), secrets: { api_key: 'x' } }),
+    );
+    expect(refused).toMatchObject({ status: 'refused', code: 'not_updatable' });
+  });
+
+  it('hides a removed detected account and shows it again on unhide', async () => {
+    const id = await idOf('Claude Code');
+    const removed = await run(api.removeUsageAccount(id));
+    expect(removed).toMatchObject({ status: 'ok', account: { id, hidden: true } });
+    expect((await accounts()).map((a) => a.label)).not.toContain('Claude Code');
+    expect((await accounts(true)).find((a) => a.id === id)?.hidden).toBe(true);
+    const shown = await run(api.unhideUsageAccount(id));
+    expect(shown.account?.hidden).toBe(false);
+    expect((await accounts()).map((a) => a.label)).toContain('Claude Code');
+  });
+
+  it('deletes a removed added account and then does not know it', async () => {
+    const id = await idOf('Team key');
+    expect((await run(api.removeUsageAccount(id))).status).toBe('ok');
+    expect((await accounts(true)).map((a) => a.id)).not.toContain(id);
+    expect(await run(api.removeUsageAccount(id))).toMatchObject({
+      status: 'refused',
+      code: 'unknown_account',
+    });
+    expect(await run(api.unhideUsageAccount('nope'))).toMatchObject({ code: 'unknown_account' });
+  });
+
+  it('returns the sign-in command without launching it and treats the profile as signed in', async () => {
+    const id = await idOf('Second home');
+    expect(await run(api.launchUsageSignIn(id))).toMatchObject({ launched: false, via: 'iterm2' });
+    expect((await accounts(false)).find((a) => a.id === id)?.signed_in).toBe(true);
+    expect(await run(api.usageSupported())).toBe(true);
+  });
+
+  it('groups local usage per request and ends the period today', async () => {
+    const week = await run(api.usageLocal({ since: '2026-11-22', by: 'project' }));
+    expect(Object.keys(week.per_day)).toEqual([
+      '2026-11-22',
+      '2026-11-23',
+      '2026-11-24',
+      '2026-11-25',
+      '2026-11-26',
+      '2026-11-27',
+      '2026-11-28',
+    ]);
+    expect(week.rows.reduce((sum, row) => sum + row.tokens, 0)).toBe(week.total_tokens);
+    expect(week.by).toBe('project');
+    const byDay = await run(api.usageLocal({ since: '2026-11-22', by: 'day' }));
+    expect(byDay.rows.map((row) => row.key).sort()).toEqual(Object.keys(byDay.per_day));
+    const all = await run(api.usageLocal({ since: null, by: 'model' }));
+    expect(Object.keys(all.per_day).length).toBeGreaterThan(30);
+  });
+});

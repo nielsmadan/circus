@@ -10,7 +10,7 @@ ShortcutKit is installed directly from GitHub using Git subdirectory dependencie
 
 ## The sandbox world
 
-`just sandbox` and `just test-smoke` source `scripts/sandbox-env.sh`, which builds a synthetic world under `.local/sandbox/world` with the pinned release's `python -m ringleader.devtools.gui_world` and exports its environment. `scripts/fetch-ringleader.sh` stages the release once into `.cache/ringleader/<version>/` (wheel checked against the sha256 in `ringleader.json` and every asset against `SHA256SUMS`, plus a venv with the wheel installed); `CIRCUS_RINGLEADER_DIR` replaces it with another staged directory, such as `just stage-ringleader`'s. The script aborts unless every world variable (`XDG_DATA_HOME`, `XDG_STATE_HOME`, `SESSION_TRACKER_PROJECTS_DIR`, `CODEX_SESSIONS_DIR`, `PI_SESSIONS_DIR`, `FACTORY_HOME_OVERRIDE`, `RINGLEADER_CLAUDE_SETTINGS`) lies under the world root and `PATH` starts with the world's `bin/`.
+`just sandbox` and `just test-smoke` source `scripts/sandbox-env.sh`, which builds a synthetic world under `.local/sandbox/world` with the pinned release's `python -m ringleader.devtools.gui_world` and exports its environment. `scripts/fetch-ringleader.sh` stages the release once into `.cache/ringleader/<version>/` (wheel checked against the sha256 in `ringleader.json` and every asset against `SHA256SUMS`, plus a venv with the wheel installed); `CIRCUS_RINGLEADER_DIR` (absolute or relative; the script resolves it) replaces it with another staged directory, such as `just stage-ringleader`'s. The script aborts unless every world variable (`XDG_DATA_HOME`, `XDG_STATE_HOME`, `SESSION_TRACKER_PROJECTS_DIR`, `CODEX_SESSIONS_DIR`, `PI_SESSIONS_DIR`, `FACTORY_HOME_OVERRIDE`, `RINGLEADER_CLAUDE_SETTINGS`) lies under the world root and `PATH` starts with the world's `bin/`. It also unsets the provider credentials (`CLAUDE_CODE_OAUTH_TOKEN`, `OPENROUTER_API_KEY`, `OPENROUTER_MANAGEMENT_KEY`, `FACTORY_API_KEY`, `OPENCODE_API_KEY`) and `RINGLEADER_USAGE_SECRET_FILE`, and for a release at 0.3 or later (or an unparsable version) requires the world to set `RINGLEADER_USAGE_SECRET_FILE` inside the world root, so account commands write a world file, not the Keychain.
 
 The world holds:
 
@@ -25,7 +25,7 @@ The world is rebuilt on every launch, so a sandbox launch starts without a list 
 
 ## The fake harness
 
-`pnpm dev:fake` serves the whole Inbox in a plain browser over the in-memory API in `src/dev/memoryApi.ts`: list, reading pane, the Today, Snoozed and Kept splits, all eight decisions with undo, multi-selection and bulk decisions, snooze dialog, next steps, the `t` hand-off, dry-run resume toast, ⌘K palette, and the setup screen. No Tauri, no `rl`. It is what agent-browser drives.
+`pnpm dev:fake` serves the whole Inbox and the Usage tab in a plain browser over the in-memory API in `src/dev/memoryApi.ts`: list, reading pane, the Today, Snoozed and Kept splits, all eight decisions with undo, multi-selection and bulk decisions, snooze dialog, next steps, the `t` hand-off, dry-run resume toast, ⌘K palette, and the setup screen. No Tauri, no `rl`. It is what agent-browser drives.
 
 The fake decides as the guarded `rl session` verbs do, so QA in the harness sees real outcomes: archive, delete and harvest are refused without a five-field numeric fingerprint (the synthetic rows carry real-shaped ones), then for a lifecycle block (`cannot <action> …`), a session that left the registry or a changed `mtime`, then for a running or presence-unknown session, in that order; keep, keep going, unkeep and wake on a missing session are `failed`; keep moves a session into `kept` and unkeep moves it back, clearing its snooze and reviewed mark, while unkeep of a session that is not kept is `ok` with `wrote: false`; snooze moves a session into `snoozed` and wake moves it back, clearing the snooze and the reviewed mark (`ok`, `wrote: false` when it is not snoozed), and a snooze whose time has passed is listed as a woke inbox row; every 50th synthetic session starts kept and every 100th starts snoozed, a fifth of those with no wake date; a snooze without `until` is rejected as `invalid_argument` the way Rust rejects it, and an unparsable, offset-less or past `until` is refused.
 
@@ -49,7 +49,8 @@ QA each Inbox behavior in the harness:
 - `o` / Enter: dry-run toast;
 - selection: click, ⌘-click (and ⌘-click deselecting the last row), ⇧-click, ⇧J/⇧K and ⇧↓/⇧↑, Home/End and ⇧Home/⇧End, ⌘A in the list and in the search box or palette, Esc clearing the selection first, double-click resuming; `x` selects, ⇧8 selects all; a decision on several rows: confirm dialog for archive/delete, one batch toast, `z` undoes the unsent members;
 - `t`: agent picker with several agents, dry-run hand-off toast; next-steps strip buttons;
-- ⌘K palette and its commands; ⌘1–⌘3 tabs;
+- ⌘K palette and its commands; ⌘1–⌘4 tabs;
+- the Usage tab (⌘4): the Local, Subscription and Token sections; Local periods and group-by, bars in UTC days; per-account Refresh, stale ("as of"), refused and diagnostic cards, hidden accounts and unhide; the "+" dialog for each provider (API key, Codex folder and sign-in dry run), edit and remove; a card with an unknown provider or credential renders neutral; an old `rl` shows the update prompt;
 - `window.circusFake.requestClose()` with one pending decision: overlay, "Discard unsent".
 
 ## Performance
@@ -74,9 +75,9 @@ Next lever: if cold `rl` spawns (about 100–300 ms per call) still feel slow, t
 ## Changing the contract
 
 1. Change ringleader's `docs/tech/json-contract.md`, implementation and golden documents (`tests/golden/contract-*.json`) there.
-2. `just stage-ringleader <checkout>`, then run the recipes below with `CIRCUS_RINGLEADER_DIR=$PWD/.cache/ringleader/checkout`.
+2. `just stage-ringleader <checkout>` (it runs ringleader's `scripts/vendored.py vendor` and `uv build`, which packs the working tree, so stage a clean export of a commit, e.g. `git archive <commit>` into a temporary directory, not a checkout with uncommitted edits), then run the recipes below with `CIRCUS_RINGLEADER_DIR=$PWD/.cache/ringleader/checkout`.
 3. Run `just sync-golden` here; update `src/api/types.ts`, the Rust `Envelope` and fixtures if the version or shapes changed.
-4. Run `just check` and `just test-smoke`. `just golden-check` fails when the copies drift.
+4. Run `just check` and `just test-smoke`. `just golden-check` fails when the copies drift. Until the next ringleader release, the five `contract-usage-*.json` goldens come from an unreleased ringleader (0.3.0.dev0), so `just golden-check` and `just test-smoke` fail against the pinned release; run the smoke test against the staged checkout with `CIRCUS_RINGLEADER_DIR`.
 5. Once ringleader tags the release, `just update-ringleader` (or `just update-ringleader <version>`), which pins it in `scripts/pins.json`, copies it into `ringleader.json` and runs `just sync-golden`. Raise `minimum` in `ringleader.json` if circus now depends on the change, then rerun `just golden-check` without the override. `just check-ringleader` reports whether a newer release is out.
 
 Next lever: if updating `src/api/types.ts` by hand starts to cost real time (a larger contract, or a third consumer), ringleader would ship a JSON Schema per document beside `contract-golden.tar.gz`, circus would generate its types from it, and both sides would validate their goldens against it. The goldens stay either way, since they also catch value drift a schema allows. It is deliberately not built.
@@ -97,4 +98,5 @@ These need the native window and are run by hand; agents do not run them. Use th
 10. Hold `j` over a long list: it scrolls smoothly and the reading pane follows.
 11. ⌘A in the SANDBOX app's session list selects every row; with the search box focused it selects the search text.
 12. View › Appearance: Light and Dark switch the title bar, the menus and the whole UI at once, and exactly one item stays checked, including after clicking the checked one. With Follow System, toggling System Settings › Appearance switches the app live. The choice survives a relaunch, and a choice made in the SANDBOX app does not change `Circus.app`.
-13. Onboarding in `Circus.app` with a fresh `setup.json`: the setup screen says which ringleader it will use; Install (or Update) installs the pinned release; Start runs the presence step and, if ticked, skills and hooks, then opens the Inbox. If the presence step fails, the Inbox opens with a warning toast and the presence banner offers the retry.
+13. Usage tab in the SANDBOX app (⌘4): Local shows the world's token usage; Subscription and Token list the accounts the world has; adding an account with a dummy key, editing, removing and unhiding work and write only the world's secret file; Codex Sign in shows the dry-run toast. With real credentials (`Circus.app` only, by hand): Refresh a Claude, Codex, Droid, OpenCode Go and OpenRouter account and check each console link opens in the browser.
+14. Onboarding in `Circus.app` with a fresh `setup.json`: the setup screen says which ringleader it will use; Install (or Update) installs the pinned release; Start runs the presence step and, if ticked, skills and hooks, then opens the Inbox. If the presence step fails, the Inbox opens with a warning toast and the presence banner offers the retry.

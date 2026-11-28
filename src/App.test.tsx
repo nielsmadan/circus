@@ -7,7 +7,21 @@ import { createFakeApi, okOutcome, type FakeApi } from './test/fakeApi';
 import { makeList, makeRow } from './test/fixtures';
 import { shortcutHarness, type ShortcutHarness } from './test/shortcuts';
 
-const captured = vi.hoisted(() => ({ controller: null as InboxController | null }));
+const captured = vi.hoisted(() => ({
+  controller: null as InboxController | null,
+  inboxRenders: 0,
+}));
+
+vi.mock('./inbox/InboxView', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./inbox/InboxView')>();
+  return {
+    ...actual,
+    InboxView: (...args: Parameters<typeof actual.InboxView>) => {
+      captured.inboxRenders += 1;
+      return actual.InboxView(...args);
+    },
+  };
+});
 
 vi.mock('./inbox/useInbox', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./inbox/useInbox')>();
@@ -43,7 +57,7 @@ describe('App shell', () => {
   it('lists the tabs in order with Inbox selected and visible', () => {
     renderApp();
     const tabs = within(screen.getByRole('tablist', { name: 'Sections' })).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Inbox', 'Archive', 'Harvests']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['Inbox', 'Archive', 'Harvests', 'Usage']);
     expect(screen.getByRole('tab', { name: 'Inbox' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tabpanel', { name: 'Inbox' })).toBeVisible();
   });
@@ -75,20 +89,23 @@ describe('App shell', () => {
     fireEvent.keyDown(document.body, { key: '/', code: 'Slash' });
     expect(screen.getByRole('searchbox', { name: 'Search sessions' })).toHaveFocus();
     await userEvent.tab({ shift: true });
-    const harvest = screen.getByRole('tab', { name: 'Harvests' });
-    expect(harvest).toHaveFocus();
+    const usage = screen.getByRole('tab', { name: 'Usage' });
+    expect(usage).toHaveFocus();
     await userEvent.keyboard('{Enter}');
-    expect(harvest).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tabpanel', { name: 'Harvests' })).toBeVisible();
+    expect(usage).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel', { name: 'Usage' })).toBeVisible();
     expect(api.count('resume')).toBe(0);
   });
 
-  it('switches tabs with ⌘2, ⌘3 and ⌘1', async () => {
+  it('switches tabs with ⌘2, ⌘3, ⌘4 and ⌘1', async () => {
     renderApp();
     await userEvent.keyboard('{Meta>}2{/Meta}');
     expect(screen.getByRole('tab', { name: 'Archive' })).toHaveAttribute('aria-selected', 'true');
     await userEvent.keyboard('{Meta>}3{/Meta}');
     expect(screen.getByRole('tab', { name: 'Harvests' })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.keyboard('{Meta>}4{/Meta}');
+    expect(screen.getByRole('tab', { name: 'Usage' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel', { name: 'Usage' })).toBeVisible();
     await userEvent.keyboard('{Meta>}1{/Meta}');
     expect(screen.getByRole('tab', { name: 'Inbox' })).toHaveAttribute('aria-selected', 'true');
   });
@@ -97,6 +114,45 @@ describe('App shell', () => {
     renderApp();
     await userEvent.keyboard('{Meta>}k{/Meta}');
     expect(screen.getByRole('dialog', { name: 'Command palette' })).toBeInTheDocument();
+  });
+
+  it('lists Go to Usage in the command palette and runs it', async () => {
+    renderApp();
+    await userEvent.keyboard('{Meta>}k{/Meta}');
+    const palette = screen.getByRole('dialog', { name: 'Command palette' });
+    await userEvent.click(within(palette).getByRole('option', { name: /Go to Usage/ }));
+    expect(screen.getByRole('tab', { name: 'Usage' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('asks for usage only once the Usage tab is first opened', async () => {
+    renderApp();
+    await act(async () => {});
+    expect(api.count('usageSupported')).toBe(0);
+    await userEvent.click(screen.getByRole('tab', { name: 'Usage' }));
+    await act(async () => {});
+    expect(api.count('usageSupported')).toBe(1);
+    expect(api.count('usageLocal')).toBe(1);
+    expect(
+      within(screen.getByRole('tabpanel', { name: 'Usage' })).getByRole('rowheader', {
+        name: 'alpha',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('leaves the inbox view alone while the Usage view loads and changes', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    try {
+      renderApp();
+      fireEvent.click(screen.getByRole('tab', { name: 'Usage' }));
+      for (let i = 0; i < 10; i += 1) await act(async () => {});
+      const before = captured.inboxRenders;
+      fireEvent.click(screen.getByRole('radio', { name: '30 days' }));
+      for (let i = 0; i < 10; i += 1) await act(async () => {});
+      expect(api.count('usageLocal')).toBe(2);
+      expect(captured.inboxRenders).toBe(before);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows the finishing overlay on close and exits once the sent change finishes', async () => {

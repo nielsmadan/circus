@@ -6,7 +6,7 @@ import type { SetupPrefs, SetupStatus } from '../api/types';
 import { createFakeApi, CURRENT_SETUP, type FakeApi } from '../test/fakeApi';
 import { makeList, makeRow } from '../test/fixtures';
 import { shortcutHarness, type ShortcutHarness } from '../test/shortcuts';
-import { needsSetup, offersUpdate, useSetup } from './useSetup';
+import { needsSetup, offersUpdate, usageUpdate, useSetup } from './useSetup';
 
 let harness: ShortcutHarness;
 let api: FakeApi;
@@ -55,6 +55,33 @@ describe('needsSetup and offersUpdate', () => {
     expect(offersUpdate(OUTDATED, { onboarded: true, prompt_updates: false })).toBe(false);
     expect(offersUpdate(OUTDATED, FIRST_RUN)).toBe(false);
     expect(offersUpdate(CURRENT_SETUP, ONBOARDED)).toBe(false);
+  });
+});
+
+describe('usageUpdate', () => {
+  const onUpdate = () => undefined;
+
+  it('offers the Usage update only for an outdated install', () => {
+    expect(usageUpdate(status({ state: 'current' }), null, null, onUpdate)).toBeNull();
+    expect(usageUpdate(OUTDATED, null, null, onUpdate)).toEqual({
+      updating: false,
+      disabled: false,
+      error: null,
+      onUpdate,
+    });
+  });
+
+  it('marks it busy while installing, disabled without an installer, and carries its failure', () => {
+    expect(usageUpdate(OUTDATED, 'ringleader', null, onUpdate)).toMatchObject({
+      updating: true,
+      disabled: true,
+    });
+    expect(usageUpdate({ ...OUTDATED, can_install: false }, null, null, onUpdate)?.disabled).toBe(
+      true,
+    );
+    const error = failure('uv failed');
+    expect(usageUpdate(OUTDATED, null, { step: 'ringleader', error }, onUpdate)?.error).toBe(error);
+    expect(usageUpdate(OUTDATED, null, { step: 'uv', error }, onUpdate)?.error).toBeNull();
   });
 });
 

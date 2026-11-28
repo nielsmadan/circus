@@ -3,7 +3,6 @@ import { useCallback, useState } from 'react';
 import type { CircusApi } from '../api/client';
 import { toCircusError, type AgentInfo } from '../api/types';
 import {
-  errorDetail,
   handoffRefusalText,
   launchedToast,
   noAgentToast,
@@ -11,6 +10,7 @@ import {
   triageFailedToast,
   type ToastSpec,
 } from './messages';
+import { errorDetail } from '../lib/text';
 
 const AGENT_KEY = 'circus.triage-agent';
 

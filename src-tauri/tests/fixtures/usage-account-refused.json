@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "kind": "usage_account",
+  "status": "refused",
+  "account": null,
+  "code": "duplicate_label",
+  "message": "openrouter already has an account labelled Team"
+}

@@ -21,6 +21,19 @@ import {
 import { isKept, lifecycleText, listedRows, parseMtime } from '../inbox/derive';
 import { fakeHome } from './fakeHome';
 import { keptRow, snoozedRow, unkeptRow, unsnoozedRow, type FakeWorld } from './synthetic';
+import {
+  addAccount,
+  listAccounts,
+  localUsage,
+  removeAccount,
+  seedUsageWorld,
+  signInAccount,
+  subscriptionReport,
+  tokenReport,
+  unhideAccount,
+  updateAccount,
+  type UsageWorld,
+} from './usageWorld';
 
 export interface MemoryApi extends CircusApi {
   requestClose(): void;
@@ -313,6 +326,7 @@ export function createMemoryApi(seed: ListResponse, options: MemoryApiOptions = 
   };
   let current: World = seedWorld;
   let pendingHarvests = 0;
+  let usage: UsageWorld = seedUsageWorld(Date.now());
   const initialSetup = options.setup ?? 'current';
   const requirements = { minimum: '0.2.0', latest: '0.3.0', uv_available: true, can_install: true };
   const installedVersion = { too_old: '0.1.0', outdated: '0.2.0', current: '0.3.0' } as const;
@@ -332,6 +346,15 @@ export function createMemoryApi(seed: ListResponse, options: MemoryApiOptions = 
           reject(error as Error);
         }
       }, ms);
+    });
+
+  const mutateUsage = <T>(
+    step: (world: UsageWorld, nowMs: number) => { world: UsageWorld; value: T },
+  ) =>
+    after(latencyMs, () => {
+      const result = step(usage, Date.now());
+      usage = result.world;
+      return result.value;
     });
 
   const listOf = (generatedAt: string, stored: World): ListResponse => {
@@ -448,6 +471,26 @@ export function createMemoryApi(seed: ListResponse, options: MemoryApiOptions = 
         launched: false,
         via: 'iterm2' as const,
       })),
+    usageSupported: () => after(latencyMs, () => true),
+    usageLocal: (request) => after(latencyMs, () => localUsage(request, Date.now())),
+    usageSubscription: (request) =>
+      mutateUsage((world, nowMs) => subscriptionReport(world, request, nowMs)),
+    usageToken: (request) => mutateUsage((world, nowMs) => tokenReport(world, request, nowMs)),
+    usageAccounts: (request) => after(latencyMs, () => listAccounts(usage, request?.all ?? false)),
+    addUsageAccount: (request) => mutateUsage((world, nowMs) => addAccount(world, request, nowMs)),
+    updateUsageAccount: (request) => after(latencyMs, () => updateAccount(usage, request)),
+    removeUsageAccount: (id) => mutateUsage((world) => removeAccount(world, id)),
+    unhideUsageAccount: (id) => mutateUsage((world) => unhideAccount(world, id)),
+    launchUsageSignIn: (id) =>
+      mutateUsage((world) => ({
+        world: signInAccount(world, id),
+        value: {
+          command: `rl usage account sign-in -- ${id}`,
+          launched: false,
+          via: 'iterm2' as const,
+        },
+      })),
+    openUrl: () => after(latencyMs, () => undefined),
     appInfo: () => after(latencyMs, () => APP_INFO),
     setupStatus: () => after(latencyMs, () => setup),
     installRingleader: () =>

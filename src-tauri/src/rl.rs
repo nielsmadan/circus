@@ -3,7 +3,9 @@ use std::time::Duration;
 
 use crate::contract::{DecideRequest, DecisionAction, Envelope, HandoffRequest, TailsRequest};
 use crate::error::{CircusError, ErrorKind};
-use crate::process::{OnDeadline, ProcessOutput, ProcessRunner, ProcessSpec, RunError};
+use crate::process::{ProcessOutput, ProcessRunner, ProcessSpec, RunError};
+
+pub mod usage;
 
 pub const LIST_TIMEOUT: Duration = Duration::from_secs(60);
 pub const SCAN_TIMEOUT: Duration = Duration::from_secs(300);
@@ -51,8 +53,15 @@ fn valid_project_key(text: &str) -> bool {
 }
 
 fn valid_agent(text: &str) -> bool {
-    (1..=AGENT_MAX_CHARS).contains(&text.len())
-        && !text.starts_with('-')
+    valid_slug(text, AGENT_MAX_CHARS)
+}
+
+fn valid_slug(text: &str, max_chars: usize) -> bool {
+    (1..=max_chars).contains(&text.len())
+        && text
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
         && text
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
@@ -222,13 +231,15 @@ fn rejects_json_flag(line: &str) -> bool {
         .is_some_and(|(_, rest)| rest.split_whitespace().any(|arg| arg == "--json"))
 }
 
+// usage::rejects_its_arguments is the one place the shared classifier knows a feature's commands
 fn is_too_old(output: &ProcessOutput) -> bool {
     output.exit_code == Some(2)
         && output.stdout.is_empty()
-        && output
-            .stderr
-            .lines()
-            .any(|line| rejects_json_flag(line) || names_a_contract_command(line))
+        && output.stderr.lines().any(|line| {
+            rejects_json_flag(line)
+                || names_a_contract_command(line)
+                || usage::rejects_its_arguments(line)
+        })
 }
 
 pub(crate) fn non_empty_tail(stderr: &str) -> Option<String> {
@@ -316,9 +327,8 @@ pub(crate) fn command_spec(
         program: program.clone(),
         args: prefix.iter().cloned().chain(args).collect(),
         path_env: path_env.map(str::to_string),
-        extra_env: Vec::new(),
         timeout,
-        on_deadline: OnDeadline::Terminate,
+        ..ProcessSpec::default()
     })
 }
 
@@ -371,21 +381,26 @@ impl<R: ProcessRunner> RlClient<R> {
         )
     }
 
+    fn spec(&self, args: Vec<String>, timeout: Duration) -> Result<ProcessSpec, CircusError> {
+        command_spec(&self.command, self.path_env.as_deref(), args, timeout)
+            .ok_or_else(|| CircusError::new(ErrorKind::RlNotFound, self.not_found_message.clone()))
+    }
+
+    fn run(&self, spec: &ProcessSpec, kind: &str) -> Result<Vec<u8>, CircusError> {
+        let output = self
+            .runner
+            .run(spec)
+            .map_err(|error| map_run_error(error, &self.not_found_message))?;
+        parse_document(output, kind)
+    }
+
     fn call(
         &self,
         args: Vec<String>,
         timeout: Duration,
         kind: &str,
     ) -> Result<Vec<u8>, CircusError> {
-        let spec = command_spec(&self.command, self.path_env.as_deref(), args, timeout)
-            .ok_or_else(|| {
-                CircusError::new(ErrorKind::RlNotFound, self.not_found_message.clone())
-            })?;
-        let output = self
-            .runner
-            .run(&spec)
-            .map_err(|error| map_run_error(error, &self.not_found_message))?;
-        parse_document(output, kind)
+        self.run(&self.spec(args, timeout)?, kind)
     }
 }
 
@@ -401,20 +416,24 @@ mod tests {
     const ERROR: &[u8] = include_bytes!("../tests/fixtures/error.json");
     const LIST_V2: &[u8] = include_bytes!("../tests/fixtures/list-v2.json");
 
-    struct FakeRunner {
+    pub(super) struct FakeRunner {
         specs: Mutex<Vec<ProcessSpec>>,
-        stdout: Vec<u8>,
+        output: ProcessOutput,
     }
 
     impl FakeRunner {
-        fn returning(stdout: &[u8]) -> Self {
+        pub(super) fn returning(stdout: &[u8]) -> Self {
+            Self::with_output(output(stdout, 0, ""))
+        }
+
+        pub(super) fn with_output(output: ProcessOutput) -> Self {
             Self {
                 specs: Mutex::new(Vec::new()),
-                stdout: stdout.to_vec(),
+                output,
             }
         }
 
-        fn recorded(&self) -> Vec<ProcessSpec> {
+        pub(super) fn recorded(&self) -> Vec<ProcessSpec> {
             self.specs.lock().expect("specs").clone()
         }
     }
@@ -422,15 +441,11 @@ mod tests {
     impl ProcessRunner for FakeRunner {
         fn run(&self, spec: &ProcessSpec) -> Result<ProcessOutput, RunError> {
             self.specs.lock().expect("specs").push(spec.clone());
-            Ok(ProcessOutput {
-                exit_code: Some(0),
-                stdout: self.stdout.clone(),
-                stderr: String::new(),
-            })
+            Ok(self.output.clone())
         }
     }
 
-    fn client(runner: FakeRunner) -> RlClient<FakeRunner> {
+    pub(super) fn client(runner: FakeRunner) -> RlClient<FakeRunner> {
         RlClient::new(
             runner,
             vec!["/w/.venv/bin/rl".to_string()],
@@ -439,7 +454,7 @@ mod tests {
         )
     }
 
-    fn output(stdout: &[u8], exit_code: i32, stderr: &str) -> ProcessOutput {
+    pub(super) fn output(stdout: &[u8], exit_code: i32, stderr: &str) -> ProcessOutput {
         ProcessOutput {
             exit_code: Some(exit_code),
             stdout: stdout.to_vec(),
@@ -562,7 +577,7 @@ mod tests {
         assert_eq!(error.message, "expected a handoff document, got list");
     }
 
-    fn kind_of<T>(result: Result<T, CircusError>) -> ErrorKind {
+    pub(super) fn kind_of<T>(result: Result<T, CircusError>) -> ErrorKind {
         result.err().expect("an error").kind
     }
 

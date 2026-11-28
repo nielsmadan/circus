@@ -63,11 +63,11 @@ pub fn shell_probe_spec(shell: Option<&str>) -> ProcessSpec {
             .unwrap_or(DEFAULT_SHELL)
             .to_string(),
         args: vec!["-ilc".to_string(), SHELL_PROBE_SCRIPT.to_string()],
-        path_env: None,
         extra_env: vec![("DISABLE_AUTO_UPDATE".to_string(), "true".to_string())],
         timeout: SHELL_PROBE_TIMEOUT,
         // interactive shells ignore SIGTERM, and nothing in the probe needs reaping
         on_deadline: OnDeadline::Kill,
+        ..ProcessSpec::default()
     }
 }
 

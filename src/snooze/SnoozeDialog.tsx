@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactElement } from 'react';
-import { Modal } from '../inbox/Modal';
+import { Modal } from '../ui/Modal';
 import { snoozeDialogContext } from '../shortcuts/contexts';
 import { useShortcutContext } from '@shortcutkit/react';
 import { formatSnoozeTime, parseSnooze, SNOOZE_PRESETS, type SnoozeParse } from './parse';

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-rl-usage-account-unhide"
+description = "Enables the rl_usage_account_unhide command without any pre-configured scope."
+commands.allow = ["rl_usage_account_unhide"]
+
+[[permission]]
+identifier = "deny-rl-usage-account-unhide"
+description = "Denies the rl_usage_account_unhide command without any pre-configured scope."
+commands.deny = ["rl_usage_account_unhide"]
