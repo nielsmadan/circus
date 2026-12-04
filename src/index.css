@@ -9,3 +9,11 @@ body.circus-resizing {
   cursor: col-resize;
   user-select: none;
 }
+
+.workspace-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.workspace-grid[data-wide] {
+  grid-template-columns: var(--rail-preview-width, var(--rail-width)) minmax(0, 1fr);
+}

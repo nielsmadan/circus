@@ -4,9 +4,28 @@ import {
   type KeyBindingEntry,
   type KeyBindings,
 } from '@shortcutkit/core';
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
-import { appContext, paletteContext, snoozeDialogContext } from '../shortcuts/contexts';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactElement,
+} from 'react';
+import {
+  appContext,
+  inboxListContext,
+  MODAL_CONTEXT_IDS,
+  paletteContext,
+  queueSplitContext,
+  readerMoreContext,
+  workspaceFocusContext,
+  type InboxListAction,
+  type QueueSplitAction,
+} from '../shortcuts/contexts';
 import { useShortcutContext, useRegistry, useRegistrySnapshot } from '@shortcutkit/react';
+import { captureFocusReturn, restoreFocus } from '../ui/useModalFocus';
 
 export interface PaletteProps {
   readonly open: boolean;
@@ -19,7 +38,19 @@ interface PaletteItem {
   readonly label: string | null;
 }
 
-const HIDDEN_GROUPS: ReadonlySet<string> = new Set([paletteContext.id, snoozeDialogContext.id]);
+const HIDDEN_GROUPS: ReadonlySet<string> = new Set([
+  ...MODAL_CONTEXT_IDS,
+  paletteContext.id,
+  readerMoreContext.id,
+  workspaceFocusContext.id,
+]);
+
+interface InboxCommands {
+  readonly onAction: (action: InboxListAction) => void;
+  readonly onSplit: (action: QueueSplitAction) => void;
+}
+
+export const InboxPaletteCommands = createContext<InboxCommands | null>(null);
 
 function paletteBindings(bindings: KeyBindings): KeyBindings {
   const groups = bindings.groups
@@ -46,43 +77,58 @@ function paletteItems(bindings: KeyBindings, query: string): PaletteItem[] {
   );
 }
 
-function returnFocus(opener: Element | null): void {
-  if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) {
-    opener.focus();
-  }
-}
-
 const OWNED_KEYS: ReadonlySet<string> = new Set(['ArrowDown', 'ArrowUp', 'Enter', 'Tab']);
 
 export function CommandPalette(props: PaletteProps): ReactElement | null {
-  useShortcutContext(paletteContext, props.onClose, { enabled: props.open });
   return props.open ? <PaletteBody onClose={props.onClose} /> : null;
 }
 
 function PaletteBody({ onClose }: { readonly onClose: () => void }): ReactElement {
   const registry = useRegistry();
   useRegistrySnapshot();
+  const inbox = useContext(InboxPaletteCommands);
   const [query, setQuery] = useState('');
   const [highlight, setHighlight] = useState(0);
-  const [opener] = useState(() => document.activeElement);
+  const [returnTargets] = useState(() =>
+    captureFocusReturn(document.activeElement, { preferMarked: true }),
+  );
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  useShortcutContext(paletteContext, (action) => {
+    if (action === 'close') onClose();
+    else inputRef.current?.select();
+  });
   useEffect(() => {
     const node = dialogRef.current;
     return () => {
       if (node?.isConnected) return;
-      const focusLost = document.activeElement === null || document.activeElement === document.body;
-      if (focusLost) returnFocus(opener);
+      restoreFocus(returnTargets, { ifLost: true });
     };
-  }, [opener]);
-  const items = paletteItems(registry.activeBindings(), query);
+  }, [returnTargets]);
+  const active = registry.activeBindings();
+  const bindings =
+    inbox === null
+      ? active
+      : registry.bindings([
+          ...active.groups.map((group) => group.contextId),
+          inboxListContext.id,
+          queueSplitContext.id,
+        ]);
+  const items = paletteItems(bindings, query);
   const current = Math.min(highlight, Math.max(items.length - 1, 0));
 
   const run = (item: PaletteItem | undefined) => {
     if (!item) return;
     inputRef.current?.blur();
-    returnFocus(opener);
-    registry.dispatchRef({ contextId: item.entry.contextId, actionId: item.entry.actionId });
+    restoreFocus(returnTargets);
+    const { contextId, actionId } = item.entry;
+    if (inbox !== null && contextId === inboxListContext.id) {
+      const action = inboxListContext.actionIds.find((candidate) => candidate === actionId);
+      if (action !== undefined) inbox.onAction(action);
+    } else if (inbox !== null && contextId === queueSplitContext.id) {
+      const action = queueSplitContext.actionIds.find((candidate) => candidate === actionId);
+      if (action !== undefined) inbox.onSplit(action);
+    } else registry.dispatchRef({ contextId, actionId });
     onClose();
   };
 

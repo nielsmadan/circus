@@ -48,6 +48,7 @@ describe('CommandPalette', () => {
       'Go to Archive',
       'Go to Harvests',
       'Go to Usage',
+      'Go to Overview',
       ...inboxListContext.actionIds.map((id) => inboxListContext.actions[id].displayName),
     ]);
     expect(screen.getByRole('textbox', { name: 'Search commands' })).toHaveFocus();

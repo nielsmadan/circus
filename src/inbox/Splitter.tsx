@@ -1,29 +1,31 @@
 import {
   memo,
-  useEffect,
+  useLayoutEffect,
   useRef,
+  useState,
   type KeyboardEvent,
   type PointerEvent,
   type ReactElement,
 } from 'react';
 import {
   DEFAULT_SIDEBAR_WIDTH,
-  MAX_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
   SIDEBAR_STEP,
   clampWidth,
   shownWidth,
+  WIDE_WORKSPACE_WIDTH,
   widthCap,
 } from './sidebarWidth';
-import { useViewportWidth } from './useSidebarWidth';
 
 export interface SplitterProps {
   readonly width: number;
-  readonly onPreview: (width: number) => void;
+  readonly viewport: number;
+  readonly onPreview: (width: number | null) => void;
   readonly onCommit: (width: number) => void;
 }
 
 interface Drag {
+  readonly handle: HTMLDivElement;
   readonly pointerId: number;
   readonly startX: number;
   readonly startWidth: number;
@@ -37,26 +39,44 @@ const KEY_DELTA: ReadonlyMap<string, number> = new Map([
 
 const RESIZING = 'circus-resizing';
 
+function release(drag: Drag): void {
+  document.body.classList.remove(RESIZING);
+  if (drag.handle.hasPointerCapture(drag.pointerId)) {
+    drag.handle.releasePointerCapture(drag.pointerId);
+  }
+}
+
 export const Splitter = memo(function Splitter({
   width,
+  viewport,
   onPreview,
   onCommit,
 }: SplitterProps): ReactElement {
   const drag = useRef<Drag | null>(null);
-  const viewport = useViewportWidth();
+  const [preview, setPreview] = useState<number | null>(null);
   const shown = shownWidth(width, viewport);
+  const wide = viewport >= WIDE_WORKSPACE_WIDTH;
 
-  useEffect(() => () => document.body.classList.remove(RESIZING), []);
+  useLayoutEffect(() => {
+    if (drag.current === null) setPreview(null);
+    return () => {
+      const current = drag.current;
+      if (current === null) return;
+      drag.current = null;
+      release(current);
+      onPreview(null);
+    };
+  }, [viewport, onPreview]);
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
+    if (!wide || event.button !== 0 || drag.current !== null) return;
     event.preventDefault();
-    const startWidth = clampWidth(shown);
     drag.current = {
+      handle: event.currentTarget,
       pointerId: event.pointerId,
       startX: event.clientX,
-      startWidth,
-      last: startWidth,
+      startWidth: shown,
+      last: shown,
     };
     event.currentTarget.setPointerCapture(event.pointerId);
     document.body.classList.add(RESIZING);
@@ -65,44 +85,56 @@ export const Splitter = memo(function Splitter({
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const current = drag.current;
     if (current === null || current.pointerId !== event.pointerId) return;
-    const next = clampWidth(current.startWidth + event.clientX - current.startX);
+    const next = shownWidth(
+      clampWidth(current.startWidth + event.clientX - current.startX),
+      viewport,
+    );
     if (next === current.last) return;
     current.last = next;
     onPreview(next);
+    setPreview(next);
   };
 
-  const finish = (event: PointerEvent<HTMLDivElement>) => {
+  const finish = (event: PointerEvent<HTMLDivElement>, commit: boolean) => {
     const current = drag.current;
     if (current === null || current.pointerId !== event.pointerId) return;
     drag.current = null;
-    document.body.classList.remove(RESIZING);
-    if (current.last !== current.startWidth) onCommit(current.last);
+    release(current);
+    onPreview(null);
+    setPreview(null);
+    if (commit && window.innerWidth === viewport && current.last !== current.startWidth) {
+      onCommit(current.last);
+    }
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const delta = KEY_DELTA.get(event.key);
-    if (delta === undefined) return;
+    if (!wide || delta === undefined || drag.current !== null) return;
     event.preventDefault();
-    onCommit(shown + delta);
+    const next = shownWidth(clampWidth(shown + delta), viewport);
+    if (next !== shown) onCommit(next);
   };
 
   return (
     <div
       role="separator"
+      hidden={!wide}
       aria-orientation="vertical"
       aria-label="Resize sidebar"
-      aria-valuenow={shown}
+      aria-valuenow={preview ?? shown}
       aria-valuemin={MIN_SIDEBAR_WIDTH}
-      aria-valuemax={Math.min(MAX_SIDEBAR_WIDTH, widthCap(viewport))}
+      aria-valuemax={widthCap(viewport)}
       tabIndex={0}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={finish}
-      onPointerCancel={finish}
-      onLostPointerCapture={finish}
+      onPointerUp={(event) => finish(event, true)}
+      onPointerCancel={(event) => finish(event, false)}
+      onLostPointerCapture={(event) => finish(event, false)}
       onKeyDown={onKeyDown}
-      onDoubleClick={() => onCommit(DEFAULT_SIDEBAR_WIDTH)}
-      className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize touch-none outline-none hover:bg-blue-500/30 focus-visible:bg-blue-500/50"
+      onDoubleClick={() => {
+        if (wide && drag.current === null) onCommit(DEFAULT_SIDEBAR_WIDTH);
+      }}
+      className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize touch-none outline-none hover:bg-[#63846f]/30 focus-visible:bg-[#63846f]/50 dark:hover:bg-[#9bbca7]/30 dark:focus-visible:bg-[#9bbca7]/50"
     />
   );
 });

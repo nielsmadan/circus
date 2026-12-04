@@ -15,6 +15,7 @@ export const appContext = defineContext({
     goArchive: { displayName: 'Go to Archive', defaults: 'mod+2' },
     goHarvests: { displayName: 'Go to Harvests', defaults: 'mod+3' },
     goUsage: { displayName: 'Go to Usage', defaults: 'mod+4' },
+    goOverview: { displayName: 'Go to Overview' },
     openPalette: { displayName: 'Command palette', defaults: 'mod+k' },
   },
 });
@@ -65,13 +66,45 @@ export const inboxListContext = defineContext({
     selectAll: { displayName: 'Select all', defaults: 'mod+a', allowsKeyRepeat: false },
     search: { displayName: 'Search', defaults: 'slash' },
     back: { displayName: 'Back', defaults: 'escape' },
-    nextSplit: { displayName: 'Next split', defaults: 'tab' },
-    previousSplit: { displayName: 'Previous split', defaults: 'shift+tab' },
     rescan: { displayName: 'Rescan sessions' },
     sidebarRepos: { displayName: 'Show the sidebar by repo' },
     sidebarFolders: { displayName: 'Show the sidebar by folder' },
     sidebarTree: { displayName: 'Show the sidebar as a folder tree' },
     sidebarDates: { displayName: 'Show the sidebar by date' },
+  },
+});
+
+export const queueSplitContext = defineContext({
+  id: 'queue.split',
+  displayName: 'Inbox',
+  actions: {
+    nextSplit: { displayName: 'Next split', defaults: 'tab' },
+    previousSplit: { displayName: 'Previous split', defaults: 'shift+tab' },
+  },
+});
+
+export const workspaceFocusContext = defineContext({
+  id: 'workspace.focus',
+  displayName: 'Workspace',
+  actions: {
+    nextRegion: { displayName: 'Focus next workspace region', defaults: 'f6' },
+    previousRegion: { displayName: 'Focus previous workspace region', defaults: 'shift+f6' },
+  },
+});
+
+export const readerMoreContext = defineContext({
+  id: 'reader.more',
+  displayName: 'Session actions',
+  actions: {
+    close: { displayName: 'Close more actions', defaults: 'escape', allowsKeyRepeat: false },
+  },
+});
+
+export const navigationDrawerContext = defineContext({
+  id: 'navigation.drawer',
+  displayName: 'Navigation',
+  actions: {
+    close: { displayName: 'Close navigation', defaults: 'escape', allowsKeyRepeat: false },
   },
 });
 
@@ -113,24 +146,38 @@ export const paletteContext = defineContext({
   displayName: 'Palette',
   actions: {
     close: { displayName: 'Close palette', defaults: ['escape', 'mod+k'] },
+    selectAll: { displayName: 'Select command search text', defaults: 'mod+a' },
   },
 });
 
 export type InboxListAction = (typeof inboxListContext.actionIds)[number];
+export type QueueSplitAction = (typeof queueSplitContext.actionIds)[number];
 
 export const MODAL_CONTEXT_IDS: ReadonlySet<string> = new Set(
-  [snoozeDialogContext, agentPickerContext, confirmDialogContext, accountDialogContext].map(
-    (context) => context.id,
-  ),
+  [
+    navigationDrawerContext,
+    snoozeDialogContext,
+    agentPickerContext,
+    confirmDialogContext,
+    accountDialogContext,
+  ].map((context) => context.id),
 );
 
-export function isModalOpen(snapshot: RegistrySnapshot): boolean {
-  return snapshot.activations.some(({ contextId }) => MODAL_CONTEXT_IDS.has(contextId));
+export function isModalOpen(snapshot: RegistrySnapshot, allowNavigationDrawer = false): boolean {
+  return snapshot.activations.some(
+    ({ contextId }) =>
+      MODAL_CONTEXT_IDS.has(contextId) &&
+      (!allowNavigationDrawer || contextId !== navigationDrawerContext.id),
+  );
 }
 
 export const ALL_CONTEXTS: readonly ShortcutContext[] = [
   appContext,
   inboxListContext,
+  queueSplitContext,
+  workspaceFocusContext,
+  readerMoreContext,
+  navigationDrawerContext,
   snoozeDialogContext,
   agentPickerContext,
   confirmDialogContext,

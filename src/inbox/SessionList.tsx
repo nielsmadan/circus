@@ -32,7 +32,7 @@ function gestureOf(event: MouseEvent<HTMLDivElement>): RowGesture {
 
 const rowDomId = (id: string): string => `session-row-${id}`;
 
-const CHIP = 'shrink-0 rounded px-1.5 py-px text-[11px] leading-4';
+const CHIP = 'min-w-0 max-w-[42%] truncate rounded px-1.5 py-px text-[11px] leading-4';
 
 const STATUS_STYLES: Readonly<Record<string, string>> = {
   unclassified: 'bg-neutral-500/10 opacity-70',
@@ -65,22 +65,24 @@ const SessionRowItem = memo(function SessionRowItem({
       }}
       onDoubleClick={() => onPointer(row.id, 'open')}
       style={{ height: ROW_HEIGHT }}
-      className={`flex cursor-default flex-col justify-center gap-0.5 border-b border-neutral-200 px-3 dark:border-neutral-800 ${
-        selected ? 'bg-blue-500/15' : 'hover:bg-neutral-500/5'
-      } ${current ? 'ring-1 ring-blue-500/60 ring-inset' : ''}`}
+      className={`flex cursor-default flex-col justify-center gap-0.5 border-b border-[#e1e7e2] px-3 dark:border-[#2e3936] ${
+        selected ? 'bg-[#dce9df] dark:bg-[#263b31]' : 'hover:bg-emerald-900/5 dark:hover:bg-white/5'
+      } ${current ? 'ring-1 ring-[#63846f] ring-inset dark:ring-[#9bbca7]' : ''}`}
     >
       <div className="flex min-w-0 items-center gap-2">
         {row.running === true && (
           <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-green-500" />
         )}
-        <span className="min-w-[30%] flex-1 truncate font-medium">{row.label}</span>
+        <span title={row.label} className="min-w-[30%] flex-1 truncate font-medium">
+          {row.label}
+        </span>
         {row.running === true && (
           <span className={`${CHIP} bg-green-500/15 text-green-800 dark:text-green-400`}>
             running
           </span>
         )}
         {row.badges.map((badge) => (
-          <span key={badge} className={`${CHIP} bg-neutral-500/15`}>
+          <span key={badge} title={badge} className={`${CHIP} bg-neutral-500/15`}>
             {badge}
           </span>
         ))}
@@ -91,13 +93,19 @@ const SessionRowItem = memo(function SessionRowItem({
               : `wakes ${formatted(WAKE_FORMAT, row.snoozed_until)}`}
           </span>
         )}
-        <span className="shrink-0 text-xs opacity-60">{row.age_human}</span>
+        <span className="max-w-[25%] shrink-0 truncate text-xs opacity-60">{row.age_human}</span>
       </div>
       <div className="flex min-w-0 items-center gap-2 text-xs">
-        <span className={`${CHIP} ${statusStyle(row.status)}`}>{row.status}</span>
-        <span className="shrink-0 opacity-70">{row.project_label}</span>
+        <span title={row.status} className={`${CHIP} ${statusStyle(row.status)}`}>
+          {row.status}
+        </span>
+        <span title={row.project_label} className="max-w-[42%] min-w-0 truncate opacity-70">
+          {row.project_label}
+        </span>
         <span className="min-w-0 flex-1 truncate opacity-60">{summary}</span>
-        <span className={`${CHIP} bg-neutral-500/10 opacity-80`}>{row.agent}</span>
+        <span title={row.agent} className={`${CHIP} bg-neutral-500/10 opacity-80`}>
+          {row.agent}
+        </span>
       </div>
     </div>
   );
@@ -113,28 +121,39 @@ export interface SessionListProps {
   readonly onResize: (height: number) => void;
   readonly onPointer: (id: string, gesture: RowGesture) => void;
   readonly listRef: RefObject<HTMLDivElement | null>;
+  readonly visible?: boolean;
   readonly empty: ReactNode;
 }
 
 export const SessionList = memo(function SessionList(props: SessionListProps): ReactElement {
-  const { rows, cursorId, selection, scrollTop, viewport, onScroll, onResize, onPointer, listRef } =
-    props;
+  const {
+    rows,
+    cursorId,
+    selection,
+    scrollTop,
+    viewport,
+    onScroll,
+    onResize,
+    onPointer,
+    listRef,
+    visible = true,
+  } = props;
 
   useLayoutEffect(() => {
     const node = listRef.current;
-    if (node !== null && node.scrollTop !== scrollTop) node.scrollTop = scrollTop;
-  }, [listRef, scrollTop, viewport]);
+    if (visible && node !== null && node.scrollTop !== scrollTop) node.scrollTop = scrollTop;
+  }, [listRef, scrollTop, viewport, visible]);
 
   useEffect(() => {
     const node = listRef.current;
-    if (node === null || typeof ResizeObserver === 'undefined') return undefined;
+    if (!visible || node === null || typeof ResizeObserver === 'undefined') return undefined;
     const observer = new ResizeObserver((records) => {
       const height = records[records.length - 1]?.contentRect.height;
-      if (height !== undefined) onResize(height);
+      if (height !== undefined && height > 0) onResize(height);
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [listRef, onResize]);
+  }, [listRef, onResize, visible]);
 
   const span = rowWindow(scrollTop, viewport, rows.length);
   const windowRows = rows.slice(span.start, span.end);
@@ -147,8 +166,10 @@ export const SessionList = memo(function SessionList(props: SessionListProps): R
       aria-multiselectable="true"
       aria-activedescendant={cursorShown && cursorId !== null ? rowDomId(cursorId) : undefined}
       tabIndex={0}
-      onScroll={(event) => onScroll(event.currentTarget.scrollTop)}
-      className="h-full min-h-0 overflow-y-auto outline-none select-none"
+      onScroll={(event) => {
+        if (visible) onScroll(event.currentTarget.scrollTop);
+      }}
+      className="h-full min-h-0 overflow-x-hidden overflow-y-auto outline-none select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#63846f] dark:focus-visible:outline-[#9bbca7]"
     >
       {rows.length === 0 ? (
         <div className="p-6 text-center text-sm opacity-60">{props.empty}</div>

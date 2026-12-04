@@ -1,17 +1,16 @@
 import { memo, type ReactElement } from 'react';
 import { Entry } from './Entry';
 import { FolderTree } from './FolderTree';
-import { KeepFocusButton } from './KeepFocusButton';
 import { SIDEBAR_VIEWS, sameScope, type Scope, type SidebarView } from './scope';
 import type { SidebarContent } from './sidebarGroups';
 
 const VIEW_TEXT: Readonly<
-  Record<SidebarView, { readonly tab: string; readonly nav: string; readonly all: string }>
+  Record<SidebarView, { readonly label: string; readonly nav: string; readonly all: string }>
 > = {
-  repos: { tab: 'Repos', nav: 'Repos', all: 'All repos' },
-  folders: { tab: 'Folders', nav: 'Folders', all: 'All folders' },
-  tree: { tab: 'Tree', nav: 'Folder tree', all: 'All folders' },
-  dates: { tab: 'Dates', nav: 'Dates', all: 'All dates' },
+  repos: { label: 'Repos', nav: 'Repos', all: 'All repos' },
+  folders: { label: 'Folders', nav: 'Folders', all: 'All folders' },
+  tree: { label: 'Tree', nav: 'Folder tree', all: 'All folders' },
+  dates: { label: 'Dates', nav: 'Dates', all: 'All dates' },
 };
 
 export interface SidebarProps {
@@ -36,26 +35,24 @@ export const Sidebar = memo(function Sidebar({
   onTreeOpen,
 }: SidebarProps): ReactElement {
   return (
-    <div className="flex flex-col">
-      <div className="sticky -top-2 z-[1] -mx-2 -mt-2 bg-white px-2 pt-2 pb-2 dark:bg-neutral-950">
-        <div
-          role="tablist"
-          aria-label="Group sessions by"
-          className="flex gap-px rounded bg-neutral-100 p-0.5 dark:bg-neutral-900"
+    <div className="flex flex-col gap-2">
+      <label className="flex items-center justify-between gap-2 px-2 text-xs">
+        Group sessions by
+        <select
+          value={view}
+          onChange={(event) => {
+            const next = SIDEBAR_VIEWS.find((candidate) => candidate === event.currentTarget.value);
+            if (next !== undefined) onView(next);
+          }}
+          className="min-w-0 rounded border border-[#c6d1c9] px-1.5 py-1 dark:border-[#455650]"
         >
           {SIDEBAR_VIEWS.map((candidate) => (
-            <KeepFocusButton
-              key={candidate}
-              role="tab"
-              aria-selected={candidate === view}
-              onClick={() => onView(candidate)}
-              className="flex-1 rounded px-1 py-0.5 text-xs aria-selected:bg-white aria-selected:font-medium aria-selected:shadow-sm dark:aria-selected:bg-neutral-700"
-            >
-              {VIEW_TEXT[candidate].tab}
-            </KeepFocusButton>
+            <option key={candidate} value={candidate}>
+              {VIEW_TEXT[candidate].label}
+            </option>
           ))}
-        </div>
-      </div>
+        </select>
+      </label>
       <nav aria-label={VIEW_TEXT[view].nav}>
         <ul className="flex flex-col gap-px">
           <li>

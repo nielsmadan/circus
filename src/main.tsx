@@ -24,23 +24,30 @@ async function createApi(): Promise<CircusApi> {
     ]);
   const env = import.meta.env;
   const nowMs = Date.now();
+  const visual = env.VITE_FAKE_FIXTURE === 'visual' ? await import('./dev/visualFixture') : null;
+  const scene = visual === null ? null : new URLSearchParams(location.search).get('scene');
+  const rows = syntheticRows(scene === 'empty' ? 0 : Number(env.VITE_FAKE_ROWS ?? 2000), nowMs);
+  const base = golden.default as unknown as ListResponse;
   const seed: ListResponse = {
-    ...(golden.default as unknown as ListResponse),
+    ...base,
+    ...(scene === 'empty' ? { roundup: { ...base.roundup, stale: false } } : {}),
     ...snoozeEvery(
-      keepEvery(syntheticRows(Number(env.VITE_FAKE_ROWS ?? 2000), nowMs), 50, nowMs),
+      keepEvery(visual === null ? rows : visual.visualRows(rows, nowMs, scene), 50, nowMs),
       100,
       nowMs,
     ),
   };
+  const latency = Number(env.VITE_FAKE_LATENCY_MS ?? 150);
   const fake = createMemoryApi(seed, {
-    latencyMs: Number(env.VITE_FAKE_LATENCY_MS ?? 150),
-    cache: env.VITE_FAKE_CACHE !== '0',
+    latencyMs: scene === 'loading' ? Math.max(latency, 3000) : latency,
+    cache: env.VITE_FAKE_CACHE !== '0' && scene !== 'loading' && scene !== 'error',
     ...(env.VITE_FAKE_SETUP === undefined
       ? {}
       : { setup: env.VITE_FAKE_SETUP as SetupStatus['state'], onboarded: false }),
   });
-  window.circusFake = fake;
-  return fake;
+  const api = visual === null ? fake : visual.visualApi(fake, scene);
+  window.circusFake = api;
+  return api;
 }
 
 const root = document.getElementById('root');

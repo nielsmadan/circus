@@ -16,7 +16,7 @@ export function Entry({ label, detail, count, current, title, onClick }: EntryPr
       aria-current={current}
       title={title}
       onClick={onClick}
-      className="flex w-full min-w-0 items-center gap-2 rounded px-2 py-1 text-left text-sm aria-[current=true]:bg-blue-500/15 aria-[current=true]:font-medium"
+      className="flex w-full min-w-0 items-center gap-2 rounded px-2 py-1 text-left text-sm hover:bg-emerald-900/5 aria-[current=true]:bg-[#dce9df] aria-[current=true]:font-medium dark:hover:bg-white/5 dark:aria-[current=true]:bg-[#293e35]"
     >
       <span className="flex min-w-0 flex-1 items-baseline truncate">
         {detail !== null && (

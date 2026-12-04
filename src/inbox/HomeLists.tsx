@@ -1,8 +1,7 @@
 import { memo, type ReactElement } from 'react';
 import type { SessionRow } from '../api/types';
 import { spanText } from './age';
-
-const HEADING = 'px-2 pt-3 pb-1 text-xs font-semibold tracking-wide uppercase opacity-60';
+import { NO_WAKE_DATE } from './timeFormats';
 
 export interface WakingSoonProps {
   readonly rows: readonly SessionRow[];
@@ -15,16 +14,16 @@ export const WakingSoon = memo(function WakingSoon({
 }: WakingSoonProps): ReactElement | null {
   if (rows.length === 0) return null;
   return (
-    <section aria-labelledby="waking-soon-heading">
-      <h3 id="waking-soon-heading" className={HEADING}>
+    <section aria-labelledby="waking-soon-heading" className="space-y-2.5">
+      <h2 id="waking-soon-heading" className="text-sm font-semibold">
         Waking soon
-      </h3>
-      <ul className="flex flex-col gap-px text-sm">
+      </h2>
+      <ul className="divide-y divide-[#d6dfd8] border-y border-[#d6dfd8] text-sm dark:divide-[#2e3936] dark:border-[#2e3936]">
         {rows.map((row) => (
-          <li key={row.id} className="flex items-center gap-2 px-2 py-1">
-            <span className="min-w-0 flex-1 truncate">{row.label}</span>
-            <span className="text-xs tabular-nums opacity-60">
-              {row.snoozed_until === null ? '' : `in ${spanText(now, row.snoozed_until)}`}
+          <li key={row.id} className="flex items-center justify-between gap-4 py-2.5">
+            <span className="min-w-0 wrap-anywhere">{row.label}</span>
+            <span className="shrink-0 text-xs text-[#56685f] tabular-nums dark:text-[#aebfb5]">
+              {row.snoozed_until === null ? NO_WAKE_DATE : `in ${spanText(now, row.snoozed_until)}`}
             </span>
           </li>
         ))}

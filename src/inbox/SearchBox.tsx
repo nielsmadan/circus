@@ -3,6 +3,7 @@ import { inboxListContext } from '../shortcuts/contexts';
 import { useShortcuts } from '@shortcutkit/react';
 
 export interface SearchBoxProps {
+  readonly id: string;
   readonly query: string;
   readonly onQuery: (query: string) => void;
   readonly onDone: () => void;
@@ -10,6 +11,7 @@ export interface SearchBoxProps {
 }
 
 export const SearchBox = memo(function SearchBox({
+  id,
   query,
   onQuery,
   onDone,
@@ -27,13 +29,14 @@ export const SearchBox = memo(function SearchBox({
     <div className="relative">
       <input
         ref={inputRef}
+        id={id}
         type="search"
         aria-label="Search sessions"
-        placeholder="Search"
+        placeholder="Search sessions"
         value={query}
         onChange={(event) => onQuery(event.target.value)}
         onKeyDown={onKeyDown}
-        className="w-64 rounded border border-neutral-300 bg-transparent px-2 py-1 pr-7 text-sm outline-none focus:border-blue-500 dark:border-neutral-700"
+        className="w-full rounded border border-[#c6d1c9] bg-transparent px-2.5 py-1.5 pr-7 text-sm outline-none focus:border-[#63846f] dark:border-[#455650] dark:focus:border-[#9bbca7]"
       />
       {label && query === '' && (
         <kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 font-mono text-xs opacity-60">

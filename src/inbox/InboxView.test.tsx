@@ -3,7 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import type { AgentInfo, CircusError, ListResponse, NextStep } from '../api/types';
 import { ShortcutKitProvider, useShortcuts } from '@shortcutkit/react';
-import { inboxListContext } from '../shortcuts/contexts';
+import {
+  inboxListContext,
+  isModalOpen,
+  queueSplitContext,
+  readerMoreContext,
+} from '../shortcuts/contexts';
 import {
   createFakeApi,
   NATIVE_INFO,
@@ -19,7 +24,7 @@ import {
   makeSnoozedRow,
   makeStep,
 } from '../test/fixtures';
-import { shortcutHarness, type ShortcutHarness } from '../test/shortcuts';
+import { pressShortcut as press, shortcutHarness, type ShortcutHarness } from '../test/shortcuts';
 import { scrollToShow } from './rowWindow';
 
 vi.mock('@shortcutkit/react', async (importOriginal) => {
@@ -99,15 +104,6 @@ const advance = (ms: number) =>
     await vi.advanceTimersByTimeAsync(ms);
   });
 
-function press(code: string, init: KeyboardEventInit = {}) {
-  const target = document.activeElement ?? document.body;
-  act(() => {
-    target.dispatchEvent(
-      new KeyboardEvent('keydown', { code, bubbles: true, cancelable: true, ...init }),
-    );
-  });
-}
-
 async function renderInbox(
   list: ListResponse = makeList(ROWS),
   setup: (fake: FakeApi) => void = () => undefined,
@@ -135,19 +131,43 @@ const click = (element: HTMLElement, init: MouseEventInit = {}) => {
 };
 const search = () => screen.getByRole('searchbox', { name: 'Search sessions' });
 const listbox = () => screen.getByRole('listbox', { name: 'Sessions' });
+const focusList = () => act(() => listbox().focus());
+const timeFilter = () => screen.getByRole('combobox', { name: 'Time filter' });
+const timeOptions = () =>
+  within(timeFilter())
+    .getAllByRole('option')
+    .map((option) => option.textContent);
+const navigation = () => screen.getByRole('navigation', { name: 'Workspace' });
+const destination = (name: string) => within(navigation()).getByRole('button', { name });
+const queue = (name = 'Inbox') => screen.getByRole('region', { name });
+const destinations = () =>
+  within(navigation())
+    .getAllByRole('button')
+    .map((button) => button.textContent);
 const shownIds = () =>
   within(listbox())
     .queryAllByRole('option')
     .map((option) => option.dataset.rowId);
+const marked = () =>
+  screen.queryByText(/^\d+ selected$/) === null
+    ? []
+    : within(listbox())
+        .queryAllByRole('option', { selected: true })
+        .map((option) => option.dataset.rowId);
 const selectedId = () => {
   const domId = listbox().getAttribute('aria-activedescendant');
   return domId === null ? null : (document.getElementById(domId)?.dataset.rowId ?? null);
 };
 const pane = () => screen.getByRole('region', { name: 'Reading pane' });
 const paneTitle = () => within(pane()).getByRole('heading').textContent;
+const readerActions = () => within(pane()).getByRole('group', { name: 'Session actions' });
+const readerButton = (name: string) => within(readerActions()).getByRole('button', { name });
+const moreActions = () =>
+  within(readerActions()).getByRole('group', { name: 'More session actions' });
+const detailsButton = () => within(pane()).getByRole('button', { name: /^Session details/ });
 const field = (name: string) =>
   within(pane()).getByText(name, { selector: 'dt' }).nextElementSibling?.textContent;
-const statusBar = () => screen.getByRole('status', { name: 'Inbox status' });
+const statusBar = () => screen.getByRole('status', { name: 'Workspace status' });
 const decideActions = () => api.argsOf('decide').map(([request]) => request.action);
 
 beforeEach(async () => {
@@ -168,6 +188,11 @@ describe('InboxView list and reading pane', () => {
     expect(shownIds()).toEqual([parser.id, login.id, docs.id]);
     expect(selectedId()).toBe(parser.id);
     expect(paneTitle()).toBe('fix parser');
+    expect(within(pane()).getByText(parser.what_it_is ?? '')).toBeVisible();
+    const details = detailsButton();
+    expect(details).toHaveAttribute('aria-expanded', 'false');
+    click(details);
+    expect(details).toHaveAttribute('aria-expanded', 'true');
     expect(field('Project')).toBe('…/work/proj-01');
     expect(field('Agent')).toBe('claude');
     expect(field('Status')).toBe('unclassified');
@@ -175,11 +200,12 @@ describe('InboxView list and reading pane', () => {
     expect(field('Last prompt')).toBe('—');
     expect(field('Branch')).toBe('feat/parser');
     expect(field('Session')).toBe('p');
+    expect(field('File')).toBe(parser.file);
     expect(field('Size')).toBe('4.0KB');
     expect(field('Messages')).toBe('4');
     expect(field('Activity')).toBe('6d ago');
     expect(field('Parked')).toBe('—');
-    expect(screen.getByRole('tab', { name: /Recent 3/ })).toHaveAttribute('aria-selected', 'true');
+    expect(timeFilter()).toHaveValue('recent');
   });
 
   it('moves the selection with j, k and the arrow keys in the same act', async () => {
@@ -196,6 +222,20 @@ describe('InboxView list and reading pane', () => {
     expect(selectedId()).toBe(parser.id);
   });
 
+  it('keeps the complete prompt and file path in the details below the conversation', async () => {
+    const last_prompt = `First line\n${'x'.repeat(4_000)}\nLast line`;
+    const file = `/u/${'long-directory/'.repeat(40)}session.jsonl`;
+    await renderInbox(makeList([{ ...parser, last_prompt, file }]));
+    const details = detailsButton();
+    expect(details).toBeVisible();
+    click(details);
+    const metadata = within(pane()).getByRole('group', { name: 'Session metadata' });
+    const conversation = within(pane()).getByRole('region', { name: 'Conversation' });
+    expect(conversation.compareDocumentPosition(metadata)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(field('Last prompt')).toBe(last_prompt);
+    expect(field('File')).toBe(file);
+  });
+
   it('points aria-activedescendant at the selected option', async () => {
     await renderInbox();
     press('KeyJ');
@@ -208,15 +248,7 @@ describe('InboxView list and reading pane', () => {
     const shortcuts = vi.mocked(useShortcuts);
     shortcuts.mockClear();
     await renderInbox();
-    const actions = [
-      'harvestArchive',
-      'archive',
-      'delete',
-      'snooze',
-      'keep',
-      'keepGoing',
-      'resume',
-    ];
+    const actions = ['harvestArchive', 'snooze', 'resume'];
     const buttonRenders = () =>
       shortcuts.mock.calls
         .filter(([context, action]) => context === inboxListContext && actions.includes(action))
@@ -246,6 +278,49 @@ describe('InboxView list and reading pane', () => {
     expect(listbox().scrollTop).toBeGreaterThan(0);
   });
 
+  it('keeps the window, query, cursor and marks across secondary destinations', async () => {
+    const many = Array.from({ length: 200 }, (_, i) =>
+      makeRow({
+        id: `claude-code:n${i}`,
+        session_id: `n${i}`,
+        label: `row ${i}`,
+        mtime: new Date(Date.UTC(2026, 9, 16, 12) - i * 60_000).toISOString(),
+      }),
+    );
+    await renderInbox(makeList(many));
+    type(search(), 'row');
+    focusList();
+    for (let i = 0; i < 30; i += 1) press('KeyJ');
+    press('KeyX');
+    press('KeyJ');
+    const originalList = listbox();
+    const offset = originalList.scrollTop;
+    const windowIds = shownIds();
+    expect(offset).toBeGreaterThan(0);
+    expect(selectedId()).toBe('claude-code:n31');
+    expect(marked()).toEqual(['claude-code:n30']);
+    for (const name of ['Archive', 'Harvests', 'Overview', 'Usage']) {
+      click(destination(name));
+      expect(screen.getByRole('region', { name })).toBeVisible();
+      expect(originalList).not.toBeVisible();
+      originalList.scrollTop = 0;
+      fireEvent.scroll(originalList);
+      press('KeyE', { shiftKey: true });
+      press('KeyH');
+      press('KeyO');
+    }
+    click(destination('Inbox'));
+    await advance(4_000);
+    expect(listbox()).toBe(originalList);
+    expect(originalList.scrollTop).toBe(offset);
+    expect(shownIds()).toEqual(windowIds);
+    expect(search()).toHaveValue('row');
+    expect(selectedId()).toBe('claude-code:n31');
+    expect(marked()).toEqual(['claude-code:n30']);
+    expect(api.count('decide')).toBe(0);
+    expect(api.count('resume')).toBe(0);
+  });
+
   it('paints from the cached list with a chip until the live list lands', async () => {
     const held: { list?: Deferred<ListResponse> } = {};
     await renderInbox(makeList(ROWS), (fake) => {
@@ -265,6 +340,7 @@ describe('InboxView list and reading pane', () => {
   it('shows the per-split empty states and the search empty state', async () => {
     await renderInbox(makeList([]));
     expect(screen.getByText('Nothing from the last 7 days is waiting')).toBeInTheDocument();
+    focusList();
     press('Tab');
     expect(screen.getByText('No snoozed sessions have woken up')).toBeInTheDocument();
     press('Tab');
@@ -283,6 +359,7 @@ describe('InboxView list and reading pane', () => {
       snoozed_until: '2026-10-20T09:00:00+00:00',
     });
     await renderInbox(makeList([stale, snoozed]));
+    click(detailsButton());
     expect(field('Parked')).toBe('—');
     press('KeyJ');
     expect(field('Parked')).toBe('snoozed until Oct 20, 2026, 11:00 AM');
@@ -343,18 +420,96 @@ describe('InboxView decisions', () => {
     expect(api.count('decide')).toBe(0);
   });
 
-  it('re-selects the row when its toast Undo button is clicked, like z', async () => {
+  it('re-selects a row when toast Undo is clicked with a native select focused', async () => {
     await renderInbox();
     press('KeyE', { shiftKey: true });
     expect(selectedId()).toBe(login.id);
+    act(() => timeFilter().focus());
+    expect(statusBar()).toHaveTextContent(/^1 waiting$/);
     const toast = screen.getByText('Archive “fix parser”').parentElement as HTMLElement;
     click(within(toast).getByRole('button', { name: /Undo/ }));
     expect(shownIds()).toEqual([parser.id, login.id, docs.id]);
     expect(selectedId()).toBe(parser.id);
+    expect(timeFilter()).toHaveFocus();
     expect(screen.getByText('Undid archive “fix parser”')).toBeInTheDocument();
   });
 
-  it('undoes from the toast while another tab is showing', async () => {
+  it('only advertises the Undo key when it can run', async () => {
+    await renderInbox();
+    focusList();
+    press('Digit3', { shiftKey: true });
+    expect(statusBar()).toHaveTextContent('1 waiting (z to undo)');
+    press('Slash');
+    expect(search()).toHaveFocus();
+    expect(statusBar()).toHaveTextContent(/^1 waiting$/);
+    expect(press('KeyZ', { key: 'z' }).defaultPrevented).toBe(false);
+    focusList();
+    press('KeyK', { metaKey: true });
+    expect(screen.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
+    expect(statusBar()).toHaveTextContent(/^1 waiting$/);
+    press('Escape');
+    press('KeyH');
+    expect(screen.getByRole('dialog', { name: /^Snooze/ })).toBeVisible();
+    expect(statusBar()).toHaveTextContent(/^1 waiting$/);
+    press('Escape');
+    expect(statusBar()).toHaveTextContent('1 waiting (z to undo)');
+  });
+
+  it('deletes only the first session when Enter is held on the reader button', async () => {
+    await renderInbox();
+    const more = readerButton('More');
+    click(more);
+    const deleteButton = readerButton('Delete');
+    act(() => deleteButton.focus());
+    const activate = (button: HTMLElement, repeat: boolean) => {
+      if (fireEvent.keyDown(button, { key: 'Enter', code: 'Enter', repeat })) click(button);
+    };
+
+    activate(deleteButton, false);
+    expect(selectedId()).toBe(login.id);
+    expect(more).toHaveFocus();
+    activate(more, true);
+    activate(more, true);
+
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    expect(shownIds()).toEqual([login.id, docs.id]);
+    expect(selectedId()).toBe(login.id);
+    await advance(10_000);
+    expect(api.argsOf('decide').map(([request]) => request.id)).toEqual([parser.id]);
+  });
+
+  it('guards reader clicks behind a dialog, on a hidden queue and while finishing', async () => {
+    await renderInbox();
+    const resume = readerButton('Resume');
+    press('KeyH');
+    const snooze = screen.getByRole('dialog', { name: /^Snooze/ });
+    act(() => resume.focus());
+    click(resume);
+    expect(snooze).toBeVisible();
+    expect(api.count('resume')).toBe(0);
+    press('Escape');
+
+    press('Digit4', { metaKey: true });
+    click(resume);
+    expect(destination('Usage')).toHaveAttribute('aria-current', 'page');
+    expect(api.count('resume')).toBe(0);
+    press('Digit1', { metaKey: true });
+
+    focusList();
+    api.defer('decide');
+    press('KeyE', { shiftKey: true });
+    act(() => api.emitCloseRequested(450_000));
+    await flush();
+    const finishing = screen.getByRole('alertdialog', { name: 'Finishing 1 change…' });
+    expect(finishing).toBeVisible();
+    expect(resume.closest('[inert]')).toBeInTheDocument();
+    act(() => resume.focus());
+    click(resume);
+    expect(api.count('resume')).toBe(0);
+    expect(api.argsOf('decide').map(([request]) => request.id)).toEqual([parser.id]);
+  });
+
+  it('undoes from the toast while another destination is showing', async () => {
     await renderInbox();
     press('KeyE', { shiftKey: true });
     press('Digit2', { metaKey: true });
@@ -474,7 +629,8 @@ describe('InboxView decisions', () => {
 
   it('archives from the reading-pane button exactly like ⇧E', async () => {
     await renderInbox();
-    click(within(pane()).getByRole('button', { name: /^Archive/ }));
+    click(readerButton('More'));
+    click(readerButton('Archive'));
     expect(shownIds()).toEqual([login.id, docs.id]);
     expect(screen.getByText('Archive “fix parser”')).toBeInTheDocument();
     await advance(4_000);
@@ -508,21 +664,24 @@ describe('InboxView decisions', () => {
     expect(search()).toHaveFocus();
   });
 
-  it('keeps a pending archive across a tab switch and sends it on time', async () => {
+  it('reports a waiting archive and its send on another destination', async () => {
     await renderInbox();
+    const sent = api.defer('decide');
     press('KeyE', { shiftKey: true });
     await advance(1_000);
     press('Digit2', { metaKey: true });
-    expect(screen.getByRole('tab', { name: 'Archive' })).toHaveAttribute('aria-selected', 'true');
+    expect(destination('Archive')).toHaveAttribute('aria-current', 'page');
+    expect(statusBar()).toHaveTextContent(/^1 waiting$/);
     press('KeyJ');
-    await advance(1_000);
-    press('Digit1', { metaKey: true });
-    expect(statusBar()).toHaveTextContent('1 waiting');
-    expect(selectedId()).toBe(login.id);
-    await advance(1_999);
+    await advance(2_999);
     expect(api.count('decide')).toBe(0);
     await advance(1);
+    expect(statusBar()).toHaveTextContent('Sending 1…');
     expect(decideActions()).toEqual(['archive']);
+    sent.resolve(okOutcome(api.decideRequest(0)));
+    await flush();
+    press('Digit1', { metaKey: true });
+    expect(selectedId()).toBe(login.id);
   });
 });
 
@@ -553,38 +712,38 @@ const transcript = () =>
     .map((pre) => pre.textContent)
     .join('');
 const withKept = () => makeList(ROWS, { kept: [keptOld, keptNew] });
-const tabNames = () =>
-  within(screen.getByRole('tablist', { name: 'Splits' }))
-    .getAllByRole('tab')
-    .map((tab) => tab.textContent);
 
 async function openKept() {
   await renderInbox(withKept());
-  click(screen.getByRole('tab', { name: /Kept/ }));
+  click(destination('Kept'));
 }
 
 describe('InboxView Kept split', () => {
   it('offers Today, Recent, Woke and All when the list has no kept rows', async () => {
     await renderInbox();
-    expect(tabNames()).toEqual(['Today 0', 'Recent 3', 'Woke 2', 'All 5']);
+    expect(timeOptions()).toEqual(['Today', 'Recent', 'Woke', 'All']);
+    expect(destinations()).toEqual(['Inbox5', 'Archive', 'Harvests', 'Usage', 'Overview']);
   });
 
   it('cycles into Kept with tab and lists the latest kept first', async () => {
     await renderInbox(withKept());
-    expect(tabNames()).toEqual(['Today 0', 'Recent 3', 'Woke 2', 'All 5', 'Kept 2']);
+    expect(timeOptions()).toEqual(['Today', 'Recent', 'Woke', 'All']);
+    expect(destination('Kept')).toHaveAttribute('aria-description', '2 sessions');
+    focusList();
     press('Tab');
     press('Tab');
     press('Tab');
-    expect(screen.getByRole('tab', { name: /Kept 2/ })).toHaveAttribute('aria-selected', 'true');
+    expect(destination('Kept')).toHaveAttribute('aria-current', 'page');
     expect(shownIds()).toEqual([keptNew.id, keptOld.id]);
+    click(detailsButton());
     expect(field('Parked')).toBe('kept since Oct 10, 2026');
     press('Tab');
-    expect(screen.getByRole('tab', { name: /Today/ })).toHaveAttribute('aria-selected', 'true');
+    expect(timeFilter()).toHaveValue('today');
   });
 
   it('says when nothing is kept', async () => {
     await renderInbox(makeList(ROWS, { kept: [] }));
-    click(screen.getByRole('tab', { name: /Kept 0/ }));
+    click(destination('Kept'));
     expect(screen.getByText('No kept sessions')).toBeInTheDocument();
   });
 
@@ -592,7 +751,7 @@ describe('InboxView Kept split', () => {
     await openKept();
     press('KeyU');
     expect(shownIds()).toEqual([keptOld.id]);
-    expect(screen.getByRole('tab', { name: /Kept 1/ })).toBeInTheDocument();
+    expect(destination('Kept')).toBeInTheDocument();
     expect(screen.getByText('Return “kept lately” to the inbox')).toBeInTheDocument();
     await advance(4_000);
     expect(api.decideRequest(0)).toEqual({
@@ -620,7 +779,7 @@ describe('InboxView Kept split', () => {
   it('keeps the selection when undoing an unkeep from another split', async () => {
     await openKept();
     press('KeyU');
-    click(screen.getByRole('tab', { name: /Recent/ }));
+    click(destination('Inbox'));
     press('KeyJ');
     press('KeyZ');
     expect(screen.getByText('Undid return “kept lately” to the inbox')).toBeInTheDocument();
@@ -631,7 +790,7 @@ describe('InboxView Kept split', () => {
   it('returns every selected kept row under one toast', async () => {
     await openKept();
     press('Digit8', { shiftKey: true });
-    press('KeyU');
+    click(readerButton('Return to inbox'));
     expect(screen.getByText('Return 2 sessions to the inbox')).toBeInTheDocument();
     await advance(4_000);
     await flush();
@@ -647,7 +806,7 @@ describe('InboxView Kept split', () => {
     await renderInbox(withKept());
     press('KeyU');
     expect(screen.getByText('fix parser isn’t kept')).toBeInTheDocument();
-    click(screen.getByRole('tab', { name: /Kept/ }));
+    click(destination('Kept'));
     press('KeyH');
     expect(screen.queryByRole('dialog')).toBeNull();
     press('KeyS');
@@ -667,18 +826,15 @@ describe('InboxView Kept split', () => {
 
   it('offers Return to inbox instead of the parking actions in the reading pane', async () => {
     await openKept();
-    const buttons = () =>
-      within(pane())
+    const buttons = (container: HTMLElement) =>
+      within(container)
         .getAllByRole('button')
-        .map((button) => button.firstChild?.textContent);
-    expect(buttons()).toEqual([
-      'Return to inbox',
-      'Harvest & archive',
-      'Archive',
-      'Delete',
-      'Resume',
-    ]);
-    click(within(pane()).getByRole('button', { name: /Return to inbox/ }));
+        .map((button) => button.firstChild?.textContent?.trim());
+    expect(buttons(readerActions())).toEqual(['Return to inbox', 'Resume', 'More']);
+    click(readerButton('More'));
+    expect(buttons(moreActions())).toEqual(['Harvest & archive', 'Archive', 'Delete']);
+    press('Escape');
+    click(readerButton('Return to inbox'));
     expect(screen.getByText('Return “kept lately” to the inbox')).toBeInTheDocument();
   });
 
@@ -688,28 +844,48 @@ describe('InboxView Kept split', () => {
     press('KeyE', { shiftKey: true });
     await advance(4_000);
     await flush();
-    expect(tabNames()).toEqual(['Today 0', 'Recent 3', 'Woke 2', 'All 5']);
-    expect(screen.getByRole('tab', { name: /Recent/ })).toHaveAttribute('aria-selected', 'true');
+    expect(timeOptions()).toEqual(['Today', 'Recent', 'Woke', 'All']);
+    expect(destinations()).toEqual(['Inbox5', 'Archive', 'Harvests', 'Usage', 'Overview']);
+    expect(timeFilter()).toHaveValue('recent');
   });
 
-  it('counts kept rows within the selected repo', async () => {
+  it('repairs a vanished parked queue without leaving a secondary destination', async () => {
+    await renderInbox(withKept());
+    type(timeFilter(), 'all');
+    click(destination('Kept'));
+    api.setList(makeList(ROWS));
+    act(() => harness.registry.dispatch(inboxListContext, 'rescan'));
+    click(destination('Usage'));
+    await flush();
+    expect(destination('Usage')).toHaveAttribute('aria-current', 'page');
+    expect(destinations()).toEqual(['Inbox5', 'Archive', 'Harvests', 'Usage', 'Overview']);
+    click(destination('Inbox'));
+    expect(timeFilter()).toHaveValue('recent');
+    expect(shownIds()).toEqual([parser.id, login.id, docs.id]);
+  });
+
+  it('shows a global Kept count alongside project and queue counts', async () => {
     await renderInbox(withKept());
     click(within(repos()).getByRole('button', { name: /proj-00/ }));
-    expect(screen.getByRole('tab', { name: /Kept/ })).toHaveTextContent('Kept 1');
+    expect(destination('Kept')).toHaveAttribute('aria-description', '2 sessions');
+    click(destination('Kept'));
+    expect(queue('Kept')).toHaveTextContent('proj-00 · 1 session');
+    expect(within(repos()).getByRole('button', { name: /proj-00/ })).toHaveTextContent('proj-001');
   });
 
   it('keeps a repo selected when switching to Kept only if it has kept rows', async () => {
     await renderInbox(withKept());
     click(within(repos()).getByRole('button', { name: /proj-00/ }));
-    click(screen.getByRole('tab', { name: /Kept/ }));
+    click(destination('Kept'));
     expect(within(repos()).getByRole('button', { name: /proj-00/ })).toHaveAttribute(
       'aria-current',
       'true',
     );
     expect(shownIds()).toEqual([keptNew.id]);
-    click(screen.getByRole('tab', { name: /All/ }));
+    click(destination('Inbox'));
+    type(timeFilter(), 'all');
     click(within(repos()).getByRole('button', { name: /proj-01/ }));
-    click(screen.getByRole('tab', { name: /Kept/ }));
+    click(destination('Kept'));
     expect(within(repos()).getByRole('button', { name: /All repos/ })).toHaveAttribute(
       'aria-current',
       'true',
@@ -725,7 +901,7 @@ describe('InboxView Kept split', () => {
       screen.getByText('This repo is done. Next: proj-02 (1 kept) — Enter'),
     ).toBeInTheDocument();
     press('Enter');
-    expect(screen.getByRole('tab', { name: /Kept/ })).toHaveAttribute('aria-selected', 'true');
+    expect(destination('Kept')).toHaveAttribute('aria-current', 'page');
     expect(shownIds()).toEqual([keptOld.id]);
   });
 
@@ -791,36 +967,40 @@ const withSnoozed = () => makeList(ROWS, { snoozed: [wakesLater, wakesSoon] });
 
 async function openSnoozed() {
   await renderInbox(withSnoozed());
-  click(screen.getByRole('tab', { name: /Snoozed/ }));
+  click(destination('Snoozed'));
 }
 
 describe('InboxView Today and Snoozed splits', () => {
   it('lists today’s sessions newest first, before Recent', async () => {
     await renderInbox(makeList([...ROWS, morning, noon]));
+    focusList();
     press('Tab', { shiftKey: true });
-    expect(screen.getByRole('tab', { name: /Today 2/ })).toHaveAttribute('aria-selected', 'true');
+    expect(timeFilter()).toHaveValue('today');
     expect(shownIds()).toEqual([noon.id, morning.id]);
   });
 
   it('moves Today on when a list from the next day lands', async () => {
     await renderInbox(makeList([...ROWS, morning]));
-    expect(screen.getByRole('tab', { name: /Today/ })).toHaveTextContent('Today 1');
+    type(timeFilter(), 'today');
+    expect(queue()).toHaveTextContent('1 session');
     api.setList(makeList([...ROWS, morning], { generated_at: '2026-10-17T12:00:00+00:00' }));
     act(() => {
       harness.registry.dispatch(inboxListContext, 'rescan');
     });
     await flush();
-    expect(screen.getByRole('tab', { name: /Today/ })).toHaveTextContent('Today 0');
+    expect(queue()).toHaveTextContent('0 sessions');
   });
 
   it('lists snoozed sessions by when they wake, open-ended last, with the wake time', async () => {
     await openSnoozed();
-    expect(tabNames()).toEqual(['Today 0', 'Recent 3', 'Woke 2', 'All 5', 'Snoozed 2']);
+    expect(destination('Snoozed')).toHaveAttribute('aria-description', '2 sessions');
+    expect(screen.queryByRole('combobox', { name: 'Time filter' })).toBeNull();
     expect(shownIds()).toEqual([wakesSoon.id, wakesLater.id]);
     const [soon, later] = within(listbox()).getAllByRole('option');
     expect(soon).toHaveTextContent('wakes Oct 18, 09:00 AM');
     expect(later).toHaveTextContent('no wake date');
     press('KeyJ');
+    click(detailsButton());
     expect(field('Parked')).toBe('snoozed, no wake date');
   });
 
@@ -854,7 +1034,7 @@ describe('InboxView Today and Snoozed splits', () => {
     await renderInbox(withSnoozed());
     press('KeyW');
     expect(screen.getByText('fix parser isn’t snoozed')).toBeInTheDocument();
-    click(screen.getByRole('tab', { name: /Snoozed/ }));
+    click(destination('Snoozed'));
     press('KeyS');
     press('KeyR');
     expect(screen.getAllByText('wakes soon is snoozed')).toHaveLength(2);
@@ -864,9 +1044,11 @@ describe('InboxView Today and Snoozed splits', () => {
 
   it('shows no wake time on sessions whose snooze has run out', async () => {
     await renderInbox(withSnoozed());
+    focusList();
     press('Tab');
     expect(shownIds()).toEqual([wokeOlder.id, wokeNewer.id]);
     expect(listbox()).not.toHaveTextContent(/wakes|no wake date/);
+    click(detailsButton());
     expect(field('Parked')).toBe('—');
   });
 
@@ -878,7 +1060,8 @@ describe('InboxView Today and Snoozed splits', () => {
       snoozed_until: '2026-10-20T09:00:00+00:00',
     });
     await renderInbox(makeList(ROWS, { kept: [keptSnoozed], snoozed: [] }));
-    click(screen.getByRole('tab', { name: /Kept/ }));
+    click(destination('Kept'));
+    click(detailsButton());
     expect(field('Parked')).toBe('kept since Oct 1, 2026');
     expect(listbox()).not.toHaveTextContent(/wakes|no wake date/);
     expect(within(pane()).queryByRole('button', { name: /Wake now/ })).toBeNull();
@@ -892,29 +1075,26 @@ describe('InboxView Today and Snoozed splits', () => {
 
   it('offers Wake now instead of Keep and Keep going in the reading pane', async () => {
     await openSnoozed();
-    const buttons = within(pane())
-      .getAllByRole('button')
-      .map((button) => button.firstChild?.textContent);
-    expect(buttons).toEqual([
-      'Wake now',
-      'Harvest & archive',
-      'Archive',
-      'Delete',
-      'Snooze',
-      'Resume',
-    ]);
+    const buttons = (container: HTMLElement) =>
+      within(container)
+        .getAllByRole('button')
+        .map((button) => button.firstChild?.textContent?.trim());
+    expect(buttons(readerActions())).toEqual(['Wake now', 'Snooze', 'Resume', 'More']);
+    click(readerButton('More'));
+    expect(buttons(moreActions())).toEqual(['Harvest & archive', 'Archive', 'Delete']);
   });
 
   it('offers the next repo with snoozed sessions and stays in Snoozed on Enter', async () => {
     await openSnoozed();
     click(within(repos()).getByRole('button', { name: /proj-00/ }));
-    expect(screen.getByRole('tab', { name: /Snoozed/ })).toHaveTextContent('Snoozed 1');
+    expect(destination('Snoozed')).toHaveAttribute('aria-description', '2 sessions');
+    expect(queue('Snoozed')).toHaveTextContent('1 session');
     press('KeyW');
     expect(
       screen.getByText('This repo is done. Next: proj-03 (1 snoozed) — Enter'),
     ).toBeInTheDocument();
     press('Enter');
-    expect(screen.getByRole('tab', { name: /Snoozed/ })).toHaveAttribute('aria-selected', 'true');
+    expect(destination('Snoozed')).toHaveAttribute('aria-current', 'page');
     expect(shownIds()).toEqual([wakesLater.id]);
   });
 });
@@ -936,8 +1116,9 @@ describe('InboxView search, splits and projects', () => {
 
   it('switches to Woke with tab and orders it oldest first', async () => {
     await renderInbox();
+    focusList();
     press('Tab');
-    expect(screen.getByRole('tab', { name: /Woke 2/ })).toHaveAttribute('aria-selected', 'true');
+    expect(timeFilter()).toHaveValue('woke');
     expect(shownIds()).toEqual([wokeOlder.id, wokeNewer.id]);
     expect(selectedId()).toBe(wokeOlder.id);
     press('Tab', { shiftKey: true });
@@ -952,7 +1133,8 @@ describe('InboxView search, splits and projects', () => {
     click(project);
     expect(shownIds()).toEqual([parser.id, docs.id]);
     expect(project).toHaveAttribute('aria-current', 'true');
-    expect(screen.getByRole('tab', { name: /Recent 2/ })).toBeInTheDocument();
+    expect(queue()).toHaveTextContent('proj-01 · 2 sessions');
+    expect(destination('Inbox')).toHaveAttribute('aria-description', '5 sessions');
     press('Escape');
     expect(shownIds()).toEqual([parser.id, login.id, docs.id]);
   });
@@ -963,6 +1145,7 @@ describe('InboxView project filter and undo across splits', () => {
     await renderInbox();
     const projects = screen.getByRole('navigation', { name: 'Repos' });
     click(within(projects).getByRole('button', { name: /proj-01/ }));
+    focusList();
     press('Tab');
     expect(shownIds()).toEqual([wokeOlder.id, wokeNewer.id]);
     expect(within(projects).getByRole('button', { name: /All repos/ })).toHaveAttribute(
@@ -985,7 +1168,7 @@ describe('InboxView project filter and undo across splits', () => {
       'aria-current',
       'true',
     );
-    expect(screen.getByRole('tab', { name: /All/ })).toHaveAttribute('aria-selected', 'true');
+    expect(timeFilter()).toHaveValue('all');
     expect(shownIds()).toEqual([wokeOlder.id, wokeNewer.id, login.id]);
     expect(api.count('resume')).toBe(0);
   });
@@ -1003,6 +1186,7 @@ describe('InboxView project filter and undo across splits', () => {
   it('keeps the selection when undoing a row that belongs to another split', async () => {
     await renderInbox();
     press('KeyE', { shiftKey: true });
+    focusList();
     press('Tab');
     press('KeyJ');
     expect(selectedId()).toBe(wokeNewer.id);
@@ -1023,12 +1207,13 @@ describe('InboxView banners and load states', () => {
     expect(within(banner).getByText('ps exited with 1')).toBeInTheDocument();
   });
 
-  it('turns on running-session detection from the banner and rescans', async () => {
+  it.each(['Inbox', 'Overview'])('turns on running-session detection from %s', async (name) => {
     await renderInbox(
       makeList(ROWS, {
         presence: { state: 'unknown', problem: 'not installed', code: 'not_installed' },
       }),
     );
+    click(destination(name));
     const scans = api.count('scan');
     click(screen.getByRole('button', { name: 'Turn on running-session detection' }));
     await flush();
@@ -1091,11 +1276,13 @@ describe('InboxView banners and load states', () => {
     },
   );
 
-  it('offers Retry for other load errors', async () => {
-    await renderInbox(makeList(ROWS), (fake) => {
+  it.each(['Inbox', 'Overview'])('offers Retry for a load error on %s', async (name) => {
+    const list = makeList([], { home: makeHome() });
+    await renderInbox(list, (fake) => {
       fake.fail('list', circusError('failed', 'rl exited with code 2'));
       fake.fail('scan', circusError('failed', 'rl exited with code 2'));
     });
+    click(destination(name));
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Couldn’t load sessions');
     expect(
@@ -1105,12 +1292,14 @@ describe('InboxView banners and load states', () => {
     click(screen.getByRole('button', { name: 'Retry' }));
     await flush();
     expect(api.count('list')).toBe(before + 1);
-    expect(shownIds()).toEqual([parser.id, login.id, docs.id]);
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(queue(name)).toHaveTextContent(
+      name === 'Overview' ? 'All caught up' : 'Nothing from the last 7 days is waiting',
+    );
   });
 });
 
-describe('InboxView next steps and sidebar', () => {
+describe('InboxView Overview', () => {
   const snoozed = makeRow({
     id: 'claude-code:snoozed',
     label: 'wait for review',
@@ -1138,12 +1327,14 @@ describe('InboxView next steps and sidebar', () => {
         newest_mtime: '2026-10-15T12:00:00+00:00',
       },
     ],
+    pending_harvests: 4,
     next_steps: [
       makeStep('roundup'),
       makeStep('woke', { count: 2 }),
       makeStep('recent', { count: 3 }),
       makeStep('publish', { count: 4 }),
       makeStep('project', { count: 2, project_key: '/u/work/proj-01' }),
+      makeStep('resume', { id: login.id }),
     ],
     in_flight: [login.id],
     waking_soon: [snoozed.id],
@@ -1159,44 +1350,90 @@ describe('InboxView next steps and sidebar', () => {
         stale_hours: 8,
       },
     });
-  const strip = () => screen.getByRole('region', { name: 'Next steps' });
+  const overview = () => queue('Overview');
+  const nextSteps = () => within(overview()).getByRole('region', { name: 'Next steps' });
   const stepItem = (text: string) =>
-    within(strip())
+    within(nextSteps())
       .getAllByRole('listitem')
       .find((item) => item.textContent?.includes(text)) as HTMLElement;
+  const openOverview = () => click(destination('Overview'));
 
-  it('lists every next step in order with the counts', async () => {
+  it('moves all six next step kinds and aggregate counts from Inbox to Overview', async () => {
     await renderInbox(withHome());
+    expect(destination('Inbox')).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('region', { name: 'Next steps' })).toBeNull();
+    openOverview();
     expect(
-      within(strip())
+      within(nextSteps())
         .getAllByRole('listitem')
         .map((item) => item.textContent),
     ).toEqual([
-      'Next:Sessions were last cleaned up 3d ago',
+      'Sessions were last cleaned up 3d ago',
       '2 snoozed sessions woke upReview',
       '3 sessions from the last 7 daysTriage',
       '4 harvests to publishOpen Harvests',
-      'proj-01: 2 waiting, oldest 3dTriage',
+      'proj-01 · 2 waiting · Oldest 3dTriage',
+      'Pick up “fix flaky login” (claude, 6d ago)Resume',
     ]);
-    expect(within(strip()).getByText('5 waiting · 1 live · 4 unclassified · 2 kept')).toBeVisible();
+    expect(
+      within(overview()).getByText('5 waiting · 1 live · 4 unclassified · 2 kept'),
+    ).toBeVisible();
   });
 
-  it('opens the Woke split from its step', async () => {
+  it('updates the Kept count in the rail and Overview while an unkeep is queued', async () => {
+    await renderInbox(makeList(ROWS, { home, kept: [keptOld, keptNew] }));
+    click(destination('Kept'));
+    click(readerButton('Return to inbox'));
+    openOverview();
+
+    expect(destination('Kept')).toHaveAttribute('aria-description', '1 session');
+    expect(within(overview()).getByText(/ · 1 kept$/)).toBeVisible();
+  });
+
+  it('focuses Review via F6 and opens Woke with stale filters cleared', async () => {
     await renderInbox(withHome());
-    click(within(stepItem('woke up')).getByRole('button', { name: 'Review' }));
-    expect(screen.getByRole('tab', { name: /Woke/ })).toHaveAttribute('aria-selected', 'true');
+    const projects = screen.getByRole('navigation', { name: 'Repos' });
+    click(within(projects).getByRole('button', { name: /proj-01/ }));
+    type(search(), 'stale search');
+    act(() => destination('Overview').focus());
+    openOverview();
+    press('F6');
+    const review = within(stepItem('woke up')).getByRole('button', { name: 'Review' });
+    expect(review).toHaveFocus();
+    expect(review).toHaveAccessibleDescription('2 snoozed sessions woke up');
+    expect(press('KeyE', { key: 'e' }).defaultPrevented).toBe(false);
+    click(review);
+    expect(timeFilter()).toHaveValue('woke');
+    expect(search()).toHaveValue('');
     expect(shownIds()).toEqual([wokeOlder.id, wokeNewer.id]);
+    expect(listbox()).toHaveFocus();
+    expect(api.count('resume')).toBe(0);
   });
 
-  it('filters to the project from its step, across all splits', async () => {
+  it('opens Recent from a parked queue with the stale query cleared', async () => {
+    await renderInbox({ ...withHome(), snoozed: [snoozed] });
+    click(destination('Snoozed'));
+    type(search(), 'stale search');
+    openOverview();
+    click(within(stepItem('from the last 7 days')).getByRole('button', { name: 'Triage' }));
+    expect(destination('Inbox')).toHaveAttribute('aria-current', 'page');
+    expect(timeFilter()).toHaveValue('recent');
+    expect(search()).toHaveValue('');
+    expect(shownIds()).toEqual([parser.id, login.id, docs.id]);
+  });
+
+  it('filters All to the named project and clears the stale query', async () => {
     await renderInbox(withHome());
+    type(search(), 'flaky login');
+    openOverview();
     click(within(stepItem('proj-01')).getByRole('button', { name: 'Triage' }));
     const projects = screen.getByRole('navigation', { name: 'Repos' });
     expect(within(projects).getByRole('button', { name: /proj-01/ })).toHaveAttribute(
       'aria-current',
       'true',
     );
-    expect(screen.getByRole('tab', { name: /All/ })).toHaveAttribute('aria-selected', 'true');
+    expect(timeFilter()).toHaveValue('all');
+    expect(search()).toHaveValue('');
     expect(shownIds()).toEqual([docs.id, parser.id]);
   });
 
@@ -1204,6 +1441,7 @@ describe('InboxView next steps and sidebar', () => {
     window.localStorage.setItem('circus.sidebar.view', 'folders');
     await renderInbox(withHome());
     expect(screen.getByRole('navigation', { name: 'Folders' })).toBeInTheDocument();
+    openOverview();
     click(within(stepItem('proj-01')).getByRole('button', { name: 'Triage' }));
     const projects = screen.getByRole('navigation', { name: 'Repos' });
     expect(within(projects).getByRole('button', { name: /proj-01/ })).toHaveAttribute(
@@ -1212,34 +1450,88 @@ describe('InboxView next steps and sidebar', () => {
     );
   });
 
-  it('switches to the Harvests tab from the publish step', async () => {
+  it('opens Harvests from its step and keeps the remembered queue query', async () => {
     await renderInbox(withHome());
+    type(search(), 'flaky login');
+    openOverview();
     click(within(stepItem('harvests')).getByRole('button', { name: 'Open Harvests' }));
-    expect(screen.getByRole('tab', { name: 'Harvests' })).toHaveAttribute('aria-selected', 'true');
+    expect(destination('Harvests')).toHaveAttribute('aria-current', 'page');
+    expect(queue('Harvests')).toHaveTextContent('Not built yet');
+    click(destination('Inbox'));
+    expect(search()).toHaveValue('flaky login');
   });
 
-  it('resumes the session a resume step names', async () => {
+  it('resumes the session named in home with no agents or parked keys', async () => {
     await renderInbox(
-      makeList(ROWS, { home: makeHome({ next_steps: [makeStep('resume', { id: login.id })] }) }),
+      makeList([parser], {
+        home: makeHome({ rows: [login], next_steps: [makeStep('resume', { id: login.id })] }),
+      }),
     );
-    click(within(stepItem('fix flaky login')).getByRole('button', { name: 'Resume' }));
+    openOverview();
+    const resume = within(stepItem('fix flaky login')).getByRole('button', { name: 'Resume' });
+    click(destination('Archive'));
+    click(resume);
+    openOverview();
+    click(resume);
     await flush();
-    expect(api.calls.filter((c) => c.method === 'resume').map((c) => c.args)).toEqual([[login.id]]);
+    expect(api.argsOf('resume')).toEqual([[login.id]]);
+    expect(overview()).toBeVisible();
   });
 
-  it('counts a project step from the rows still shown, hiding pending decisions', async () => {
+  it('counts the Overview queues and project steps from the rows still shown', async () => {
     await renderInbox(withHome());
     press('KeyE', { shiftKey: true });
-    expect(stepItem('proj-01')).toHaveTextContent('proj-01: 1 waiting, oldest 3dTriage');
+    openOverview();
+    expect(overview()).toHaveTextContent('4 waiting · 1 live · 4 unclassified · 2 kept');
+    expect(stepItem('from the last 7 days')).toHaveTextContent('2 sessions from the last 7 days');
+    expect(stepItem('proj-01')).toHaveTextContent('proj-01 · 1 waiting · Oldest 3dTriage');
   });
+
+  it.each([
+    { kind: 'recent', row: parser, action: 'Triage' },
+    { kind: 'woke', row: wokeOlder, action: 'Review' },
+  ] as const)(
+    'removes the $kind step while its last row has an archive pending',
+    async ({ kind, row, action }) => {
+      await renderInbox(
+        makeList([row], {
+          home: makeHome({
+            counts: { ...makeHome().counts, triage_total: 1 },
+            next_steps: [makeStep(kind, { count: 1 })],
+          }),
+        }),
+      );
+      const sent = api.defer('decide');
+      openOverview();
+      expect(overview()).toHaveTextContent('1 waiting');
+      click(within(nextSteps()).getByRole('button', { name: action }));
+      expect(timeFilter()).toHaveValue(kind);
+      expect(shownIds()).toEqual([row.id]);
+
+      press('KeyE', { shiftKey: true });
+      openOverview();
+      expect(statusBar()).toHaveTextContent(/^1 waiting$/);
+      expect(destination('Inbox')).toHaveAccessibleDescription('0 sessions');
+      expect(overview()).toHaveTextContent('0 waiting');
+      expect(within(nextSteps()).getByText('All caught up')).toBeVisible();
+
+      await advance(4_000);
+      expect(statusBar()).toHaveTextContent('Sending 1…');
+      expect(overview()).toHaveTextContent('0 waiting');
+      expect(within(nextSteps()).getByText('All caught up')).toBeVisible();
+      sent.resolve(okOutcome(api.decideRequest(0)));
+      await flush();
+    },
+  );
 
   it('skips a project step whose project has nothing left to show', async () => {
     await renderInbox(
       makeList(ROWS, {
-        home: makeHome({ next_steps: [makeStep('project', { count: 1, project_key: '/u/gone' })] }),
+        home: { ...home, next_steps: [makeStep('project', { count: 1, project_key: '/u/gone' })] },
       }),
     );
-    expect(within(strip()).getByText('All caught up')).toBeVisible();
+    openOverview();
+    expect(within(nextSteps()).getByText('No next steps available')).toBeVisible();
   });
 
   it('skips a step of a kind it does not know and shows the rest', async () => {
@@ -1249,30 +1541,88 @@ describe('InboxView next steps and sidebar', () => {
         home: makeHome({ next_steps: [unknown, makeStep('recent', { count: 3 })] }),
       }),
     );
+    openOverview();
     expect(
-      within(strip())
+      within(nextSteps())
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual(['Next:3 sessions from the last 7 daysTriage']);
+    ).toEqual(['3 sessions from the last 7 daysTriage']);
   });
 
-  it('says all caught up when there is no next step', async () => {
-    await renderInbox(makeList(ROWS, { home: makeHome() }));
-    expect(within(strip()).getByText('All caught up')).toBeVisible();
+  it('shows loading and scanning while the list is pending, then explains missing home data', async () => {
+    const held: { list?: Deferred<ListResponse>; scan?: Deferred<ListResponse> } = {};
+    const list = makeList(ROWS);
+    await renderInbox(list, (fake) => {
+      held.list = fake.defer('list');
+      held.scan = fake.defer('scan');
+    });
+    openOverview();
+    expect(within(overview()).getByRole('status')).toHaveTextContent('Loading sessions…');
+    expect(statusBar()).toHaveTextContent('Scanning…');
+    held.list?.resolve(list);
+    held.scan?.resolve(list);
+    await flush();
+    expect(overview()).toHaveTextContent('Overview data is unavailable for this session list.');
+  });
+
+  it('keeps the cached Overview visible when a refresh fails', async () => {
+    const list = withHome();
+    await renderInbox(list, (fake) => {
+      fake.setDefault('cachedList', () => Promise.resolve(list));
+      fake.fail('list', circusError('failed', 'list failed'));
+      fake.fail('scan', circusError('failed', 'scan failed'));
+    });
+    openOverview();
+    expect(screen.getByText('Cached', { exact: true })).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t load sessions');
+    expect(overview()).toHaveTextContent('5 waiting · 1 live · 4 unclassified · 2 kept');
+  });
+
+  it('says all caught up when the list is empty and there is no next step', async () => {
+    await renderInbox(makeList([], { home: makeHome() }));
+    openOverview();
+    expect(overview()).toHaveTextContent('0 waiting');
+    expect(within(nextSteps()).getByText('All caught up')).toBeVisible();
   });
 
   it('lists the sessions waking soon while the list carries no snoozed rows', async () => {
     await renderInbox(withHome());
-    const waking = screen.getByRole('region', { name: 'Waking soon' });
+    expect(screen.queryByRole('region', { name: 'Waking soon' })).toBeNull();
+    openOverview();
+    const waking = within(overview()).getByRole('region', { name: 'Waking soon' });
     expect(within(waking).getByRole('listitem')).toHaveTextContent('wait for reviewin 2d');
+  });
+
+  it('makes a read-only Overview scroll region tabbable and reachable via F6', async () => {
+    await renderInbox(
+      makeList([], {
+        home: makeHome({
+          rows: [snoozed],
+          waking_soon: [snoozed.id],
+          next_steps: [makeStep('roundup')],
+        }),
+      }),
+    );
+    act(() => destination('Overview').focus());
+    openOverview();
+    expect(overview()).toHaveAttribute('tabindex', '0');
+    expect(overview()).toHaveTextContent('Waking soon');
+    press('F6');
+    expect(overview()).toHaveFocus();
+    press('F6', { shiftKey: true });
+    expect(destination('Overview')).toHaveFocus();
   });
 
   it('leaves waking-soon sessions to the Snoozed split once the list carries it', async () => {
     const list = withHome();
     await renderInbox({ ...list, snoozed: [] });
-    expect(screen.queryByRole('region', { name: 'Waking soon' })).toBeNull();
+    expect(destination('Snoozed')).toBeVisible();
+    openOverview();
+    expect(within(overview()).queryByRole('region', { name: 'Waking soon' })).toBeNull();
   });
+});
 
+describe('InboxView sidebar', () => {
   it("shows each row's status", async () => {
     await renderInbox(makeList([makeRow({ id: 'claude-code:b', status: 'blocked' })]));
     expect(within(listbox()).getByRole('option')).toHaveTextContent('blocked');
@@ -1311,6 +1661,25 @@ describe('InboxView triage with an agent', () => {
     expect(api.argsOf('launchHandoff')).toEqual([
       [{ project_key: '/u/work/proj-01', agent: 'codex' }],
     ]);
+  });
+
+  it('blocks an open agent picker while finishing a decision', async () => {
+    await renderInbox(withAgents([claude, codex]));
+    api.defer('decide');
+    press('KeyE', { shiftKey: true });
+    press('KeyT');
+    const picker = screen.getByRole('dialog', { name: /Triage/ });
+    const agent = within(picker).getByRole('button', { name: 'claude' });
+    expect(agent).toHaveFocus();
+
+    act(() => api.emitCloseRequested(450_000));
+    await flush();
+    const finishing = screen.getByRole('alertdialog', { name: 'Finishing 1 change…' });
+    expect(finishing.closest('[inert]')).toBeNull();
+    expect(picker.closest('[inert]')).toBeInTheDocument();
+    click(agent);
+    await flush();
+    expect(api.count('previewHandoff')).toBe(0);
   });
 
   it("triages the filtered project even when another project's row is selected", async () => {
@@ -1438,12 +1807,6 @@ describe('InboxView selection and bulk decisions', () => {
     within(listbox())
       .queryAllByRole('option', { selected: true })
       .map((option) => option.dataset.rowId);
-  const marked = () =>
-    screen.queryByText(/^\d+ selected$/) === null
-      ? []
-      : within(listbox())
-          .queryAllByRole('option', { selected: true })
-          .map((option) => option.dataset.rowId);
   const row = (id: string) =>
     within(listbox())
       .getAllByRole('option')
@@ -1462,6 +1825,238 @@ describe('InboxView selection and bulk decisions', () => {
     expect(screen.getByText('2 selected')).toBeInTheDocument();
     press('KeyX');
     expect(marked()).toEqual([parser.id]);
+  });
+
+  it('identifies a single mark off the cursor and resumes exactly that session', async () => {
+    await renderInbox();
+    const resume = readerButton('Resume');
+    press('KeyX');
+    press('KeyJ');
+    expect(paneTitle()).toBe(login.label);
+    expect(within(readerActions()).getByText('1 selected')).toBeVisible();
+    expect(readerActions()).toHaveTextContent('Actions for fix parser');
+    click(resume);
+    await flush();
+    expect(api.argsOf('resume')).toEqual([[parser.id]]);
+
+    click(readerButton('Clear selection'));
+    expect(selectedId()).toBe(login.id);
+    expect(highlighted()).toEqual([login.id]);
+    expect(listbox()).toHaveFocus();
+    click(resume);
+    await flush();
+    expect(api.argsOf('resume')).toEqual([[parser.id], [login.id]]);
+  });
+
+  it('isolates More shortcuts, preserves a mark on Escape and restores the trigger after confirmation', async () => {
+    await renderInbox();
+    focusList();
+    press('KeyX');
+    press('KeyJ');
+    const more = readerButton('More');
+    click(more);
+    const snapshot = harness.registry.getSnapshot();
+    const contextIds = snapshot.activations.map(({ contextId }) => contextId);
+    expect(contextIds).toContain(readerMoreContext.id);
+    expect(contextIds).not.toContain(inboxListContext.id);
+    expect(contextIds).not.toContain(queueSplitContext.id);
+    expect(isModalOpen(snapshot)).toBe(false);
+    press('KeyJ');
+    press('KeyS');
+    press('Escape');
+    expect(selectedId()).toBe(login.id);
+    expect(marked()).toEqual([parser.id]);
+    expect(shownIds()).toEqual([parser.id, login.id, docs.id]);
+    expect(more).toHaveFocus();
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+
+    click(more);
+    const archive = readerButton('Archive');
+    act(() => archive.focus());
+    click(archive);
+    const confirm = screen.getByRole('alertdialog', { name: 'Archive 1 session?' });
+    expect(within(confirm).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    press('Escape');
+    expect(more).toHaveFocus();
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    expect(marked()).toEqual([parser.id]);
+
+    click(more);
+    click(readerButton('Archive'));
+    click(screen.getByRole('button', { name: 'Archive 1' }));
+    const toast = screen.getByText('Archive “fix parser”').parentElement as HTMLElement;
+    expect(shownIds()).toEqual([login.id, docs.id]);
+    click(within(toast).getByRole('button', { name: /Undo/ }));
+    expect(selectedId()).toBe(parser.id);
+    expect(shownIds()).toEqual([parser.id, login.id, docs.id]);
+    await advance(4_000);
+    expect(api.count('decide')).toBe(0);
+  });
+
+  it('closes More on outside input, a new target, the palette and destination changes', async () => {
+    await renderInbox();
+    const more = readerButton('More');
+    click(more);
+    expect(more).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.pointerDown(search());
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+
+    click(more);
+    click(row(login.id));
+    expect(selectedId()).toBe(login.id);
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+
+    click(more);
+    act(() => readerButton('Archive').focus());
+    press('KeyK', { metaKey: true });
+    const palette = screen.getByRole('dialog', { name: 'Command palette' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    type(within(palette).getByRole('textbox', { name: 'Search commands' }), 'Close more actions');
+    expect(within(palette).getByText('No matching commands')).toBeVisible();
+    press('Escape');
+    expect(more).toHaveFocus();
+
+    click(more);
+    press('Digit4', { metaKey: true });
+    expect(destination('Usage')).toHaveAttribute('aria-current', 'page');
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    press('Digit1', { metaKey: true });
+    expect(more).toBeVisible();
+  });
+
+  it.each(['More', 'Archive'])(
+    'restores focus to More when a refresh replaces targets while %s is focused',
+    async (button) => {
+      const list = makeList(ROWS);
+      const held: { list?: Deferred<ListResponse>; scan?: Deferred<ListResponse> } = {};
+      await renderInbox(list, (fake) => {
+        fake.setDefault('cachedList', () => Promise.resolve(list));
+        held.list = fake.defer('list');
+        held.scan = fake.defer('scan');
+      });
+
+      const more = readerButton('More');
+      click(more);
+      const focused = readerButton(button);
+      if (focused !== more) act(() => focused.focus());
+      expect(focused).toHaveFocus();
+      const updatedParser = { ...parser, label: 'updated parser' };
+      held.list?.resolve(makeList([updatedParser, login, docs]));
+      await flush();
+      expect(paneTitle()).toBe(updatedParser.label);
+      expect(more).toHaveAttribute('aria-expanded', 'false');
+      expect(more).toHaveFocus();
+      press('KeyJ');
+      expect(selectedId()).toBe(parser.id);
+
+      click(more);
+      if (button === 'Archive') act(() => readerButton('Archive').focus());
+      const filter = timeFilter();
+      act(() => filter.focus());
+      expect(more).toHaveAttribute('aria-expanded', 'false');
+      held.scan?.resolve(makeList([]));
+      await flush();
+      expect(pane()).toHaveTextContent('No session selected');
+      expect(filter).toHaveFocus();
+    },
+  );
+
+  it.each(
+    [
+      { queueState: 'unselected row', remaining: [login] },
+      { queueState: 'empty queue', remaining: [] },
+    ].flatMap((queue) =>
+      [
+        { source: 'More', button: 'More' },
+        { source: 'Archive', button: 'Archive' },
+        { source: 'reopened More', button: 'More', reopen: true },
+        { source: 'the palette opened from More', button: 'More', palette: true },
+        { source: 'the palette opened from Archive', button: 'Archive', palette: true },
+      ].map((scenario) => ({ ...queue, ...scenario })),
+    ),
+  )(
+    'returns focus from $source to Search when a refresh removes the action target ($queueState)',
+    async ({ button, remaining, reopen = false, palette = false }) => {
+      const list = makeList([parser, login]);
+      const held: { list?: Deferred<ListResponse> } = {};
+      await renderInbox(list, (fake) => {
+        fake.setDefault('cachedList', () => Promise.resolve(list));
+        held.list = fake.defer('list');
+        fake.defer('scan');
+      });
+
+      click(row(parser.id));
+      click(row(login.id), { metaKey: true });
+      click(row(login.id), { metaKey: true });
+      expect(selectedId()).toBe(login.id);
+      expect(marked()).toEqual([parser.id]);
+      const more = readerButton('More');
+      click(more);
+      if (reopen) {
+        press('Escape');
+        expect(more).toHaveAttribute('aria-expanded', 'false');
+        expect(more).toHaveFocus();
+        click(more);
+      }
+      expect(more).toHaveAttribute('aria-expanded', 'true');
+      const focused = readerButton(button);
+      if (focused !== more) act(() => focused.focus());
+      expect(focused).toHaveFocus();
+      if (palette) {
+        press('KeyK', { metaKey: true });
+        expect(screen.getByRole('textbox', { name: 'Search commands' })).toHaveFocus();
+      }
+
+      held.list?.resolve(makeList(remaining));
+      await flush();
+      expect(shownIds()).toEqual(remaining.map(({ id }) => id));
+      if (remaining.length === 0) {
+        expect(pane()).toHaveTextContent('No session selected');
+      } else {
+        expect(paneTitle()).toBe(login.label);
+        expect(readerButton('More')).toBeDisabled();
+      }
+      if (palette) {
+        expect(screen.getByRole('textbox', { name: 'Search commands' })).toHaveFocus();
+        press('Escape');
+      }
+      expect(search()).toHaveFocus();
+    },
+  );
+
+  it('offers the union of mixed targets while retaining refusals for every selected row', async () => {
+    const snoozedLogin = makeSnoozedRow({ ...login, snoozed_at: '2026-10-15T12:00:00+00:00' });
+    await renderInbox(makeList([parser, snoozedLogin, docs]));
+    markParserAndLogin();
+    expect(marked()).toEqual([parser.id, login.id]);
+    expect(readerButton('Wake now')).toBeEnabled();
+    expect(readerButton('Keep')).toBeEnabled();
+    click(readerButton('More'));
+    expect(readerButton('Harvest & archive')).toBeDisabled();
+    expect(readerButton('Resume')).toBeDisabled();
+    expect(readerButton('Resume')).toHaveAccessibleDescription(
+      'Harvest and resume work on one session at a time.',
+    );
+    click(readerButton('Keep going'));
+    expect(screen.getByText('fix flaky login is snoozed')).toBeVisible();
+    await advance(4_000);
+    expect(decideActions()).toEqual(['keep_going']);
+    expect(decidedIds()).toEqual([parser.id]);
+  });
+
+  it('snoozes exactly the two marked sessions through the reader with another session open', async () => {
+    await renderInbox();
+    markParserAndLogin();
+    press('KeyJ');
+    expect(paneTitle()).toBe(docs.label);
+    click(readerButton('Snooze'));
+    const dialog = screen.getByRole('dialog', { name: 'Snooze “2 sessions” until…' });
+    const input = within(dialog).getByRole('textbox', { name: 'Snooze until' });
+    type(input, 'tomorrow 9am');
+    click(within(dialog).getByRole('button', { name: 'Snooze' }));
+    await advance(4_000);
+    expect(decideActions()).toEqual(['snooze', 'snooze']);
+    expect(decidedIds()).toEqual([parser.id, login.id]);
   });
 
   it('marks every shown row with * and clears them with a second *', async () => {
@@ -1614,6 +2209,13 @@ describe('InboxView selection and bulk decisions', () => {
     click(row(login.id), { metaKey: true });
     expect(highlighted()).toEqual([]);
     expect(selectedId()).toBe(login.id);
+    expect(paneTitle()).toBe(login.label);
+    expect(detailsButton()).toBeEnabled();
+    within(readerActions())
+      .getAllByRole('button')
+      .forEach((button) => expect(button).toBeDisabled());
+    click(readerButton('Resume'));
+    expect(api.count('resume')).toBe(0);
     press('KeyS');
     expect(shownIds()).toEqual([parser.id, login.id, docs.id]);
     press('KeyJ');
@@ -1841,9 +2443,10 @@ describe('InboxView selection and bulk decisions', () => {
     await renderInbox();
     press('KeyX');
     expect(marked()).toHaveLength(1);
+    focusList();
     press('Tab', { shiftKey: true });
     press('Tab', { shiftKey: true });
-    expect(screen.getByRole('tab', { name: /All/ })).toHaveAttribute('aria-selected', 'true');
+    expect(timeFilter()).toHaveValue('all');
     expect(shownIds()).toContain(parser.id);
     expect(marked()).toEqual([]);
   });
@@ -1889,49 +2492,63 @@ describe('InboxView selection and bulk decisions', () => {
 
 describe('InboxView sidebar layout', () => {
   const separator = () => screen.getByRole('separator', { name: 'Resize sidebar' });
-  const columns = () => separator().parentElement?.parentElement?.style.gridTemplateColumns;
+  const grid = () => document.querySelector<HTMLElement>('.workspace-grid');
+  const width = () => grid()?.style.getPropertyValue('--rail-width');
+  const preview = () => grid()?.style.getPropertyValue('--rail-preview-width');
+  const opener = () => screen.getByRole('button', { name: 'Navigation' });
+  const drawer = () => screen.getByRole('dialog', { name: 'Navigation' });
   const resizeWindow = (width: number) => {
-    Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
+    window.innerWidth = width;
     act(() => {
       window.dispatchEvent(new Event('resize'));
     });
   };
   const capture = vi.fn();
-  const innerWidth = Object.getOwnPropertyDescriptor(window, 'innerWidth');
+  const release = vi.fn();
 
   beforeEach(() => {
-    Object.defineProperty(Element.prototype, 'setPointerCapture', {
-      value: capture,
-      configurable: true,
+    Object.defineProperties(Element.prototype, {
+      setPointerCapture: { value: capture, configurable: true },
+      hasPointerCapture: { value: () => true, configurable: true },
+      releasePointerCapture: { value: release, configurable: true },
     });
   });
 
   afterEach(() => {
     Reflect.deleteProperty(Element.prototype, 'setPointerCapture');
-    if (innerWidth !== undefined) Object.defineProperty(window, 'innerWidth', innerWidth);
+    Reflect.deleteProperty(Element.prototype, 'hasPointerCapture');
+    Reflect.deleteProperty(Element.prototype, 'releasePointerCapture');
+    window.innerWidth = 1440;
   });
 
   it('starts at the default width and resizes with the arrow keys, remembering the width', async () => {
     await renderInbox();
-    expect(separator()).toHaveAttribute('aria-valuenow', '288');
+    expect(separator()).toHaveAttribute('aria-valuenow', '224');
     act(() => {
       separator().focus();
     });
     act(() => {
       fireEvent.keyDown(separator(), { key: 'ArrowRight' });
     });
-    expect(separator()).toHaveAttribute('aria-valuenow', '304');
-    expect(columns()).toMatch(/^min\(304px, 40vw\) /);
+    expect(separator()).toHaveAttribute('aria-valuenow', '240');
+    expect(width()).toBe('240px');
     cleanup();
     await renderInbox();
-    expect(separator()).toHaveAttribute('aria-valuenow', '304');
+    expect(separator()).toHaveAttribute('aria-valuenow', '240');
   });
 
-  it('reports and steps from the width the window allows', async () => {
+  it('reports and steps from the displayed width while passive clamping retains the preference', async () => {
     window.localStorage.setItem('circus.sidebar.width', '512');
     await renderInbox();
-    resizeWindow(900);
+    resizeWindow(1100);
     expect(separator()).toHaveAttribute('aria-valuenow', '360');
+    expect(separator()).toHaveAttribute('aria-valuemax', '360');
+    expect(width()).toBe('360px');
+    fireEvent.keyDown(separator(), { key: 'ArrowRight' });
+    expect(window.localStorage.getItem('circus.sidebar.width')).toBe('512');
+    resizeWindow(1440);
+    expect(separator()).toHaveAttribute('aria-valuenow', '512');
+    resizeWindow(1100);
     act(() => {
       fireEvent.keyDown(separator(), { key: 'ArrowLeft' });
     });
@@ -1942,30 +2559,30 @@ describe('InboxView sidebar layout', () => {
   it('follows a drag, keeps it within bounds and resets on double-click', async () => {
     await renderInbox();
     act(() => {
-      fireEvent.pointerDown(separator(), { pointerId: 1, button: 0, clientX: 288 });
+      fireEvent.pointerDown(separator(), { pointerId: 1, button: 0, clientX: 224 });
       fireEvent.pointerMove(separator(), { pointerId: 1, clientX: 340 });
     });
     expect(document.body).toHaveClass('circus-resizing');
-    expect(columns()).toMatch(/^min\(340px, 40vw\) /);
-    expect(separator()).toHaveAttribute('aria-valuenow', '288');
+    expect(preview()).toBe('340px');
+    expect(separator()).toHaveAttribute('aria-valuenow', '340');
     act(() => {
       fireEvent.pointerMove(separator(), { pointerId: 1, clientX: 2000 });
       fireEvent.pointerUp(separator(), { pointerId: 1, clientX: 2000 });
     });
     expect(document.body).not.toHaveClass('circus-resizing');
     expect(window.localStorage.getItem('circus.sidebar.width')).toBe('512');
-    expect(separator()).toHaveAttribute('aria-valuenow', '409');
+    expect(separator()).toHaveAttribute('aria-valuenow', '512');
     act(() => {
       fireEvent.doubleClick(separator());
     });
-    expect(separator()).toHaveAttribute('aria-valuenow', '288');
+    expect(separator()).toHaveAttribute('aria-valuenow', '224');
     expect(capture).toHaveBeenCalledWith(1);
   });
 
-  it('keeps the saved width on a click without a drag, and commits a cancelled drag', async () => {
+  it('keeps the saved width on a click without a drag and rolls a cancelled drag back', async () => {
     window.localStorage.setItem('circus.sidebar.width', '512');
     await renderInbox();
-    resizeWindow(900);
+    resizeWindow(1100);
     act(() => {
       fireEvent.pointerDown(separator(), { pointerId: 2, button: 0, clientX: 360 });
       fireEvent.pointerUp(separator(), { pointerId: 2, clientX: 360 });
@@ -1976,35 +2593,205 @@ describe('InboxView sidebar layout', () => {
       fireEvent.pointerMove(separator(), { pointerId: 3, clientX: 300 });
       fireEvent.pointerCancel(separator(), { pointerId: 3 });
     });
-    expect(window.localStorage.getItem('circus.sidebar.width')).toBe('300');
+    expect(window.localStorage.getItem('circus.sidebar.width')).toBe('512');
+    expect(separator()).toHaveAttribute('aria-valuenow', '360');
+    expect(preview()).toBe('');
+    expect(release).toHaveBeenCalledWith(3);
     expect(document.body).not.toHaveClass('circus-resizing');
   });
+
+  it('releases the drag across the breakpoint and keeps the mounted queue and rail', async () => {
+    window.localStorage.setItem('circus.sidebar.width', '512');
+    await renderInbox();
+    const list = listbox();
+    const group = screen.getByRole('combobox', { name: 'Group sessions by' });
+    const handle = separator();
+    type(search(), 'parser');
+    type(group, 'folders');
+    focusList();
+    press('KeyX');
+    act(() => handle.focus());
+    fireEvent.pointerDown(handle, { pointerId: 4, button: 0, clientX: 512 });
+    fireEvent.pointerMove(handle, { pointerId: 4, clientX: 330 });
+    expect(preview()).toBe('330px');
+    resizeWindow(1099);
+    expect(opener()).toHaveFocus();
+    expect(release).toHaveBeenCalledWith(4);
+    expect(preview()).toBe('');
+    expect(document.body).not.toHaveClass('circus-resizing');
+    click(opener());
+    expect(within(drawer()).getByRole('combobox', { name: 'Group sessions by' })).toBe(group);
+    resizeWindow(1440);
+    fireEvent.pointerUp(handle, { pointerId: 4, clientX: 330 });
+    expect(destination('Inbox')).toHaveFocus();
+    expect(separator()).toBe(handle);
+    expect(width()).toBe('512px');
+    expect(window.localStorage.getItem('circus.sidebar.width')).toBe('512');
+    expect(listbox()).toBe(list);
+    expect(search()).toHaveValue('parser');
+    expect(group).toHaveValue('folders');
+    expect(marked()).toEqual([parser.id]);
+  });
+
+  it('traps navigation focus, guards the background and returns focus to the opener', async () => {
+    resizeWindow(900);
+    await renderInbox();
+    const button = opener();
+    const list = listbox();
+    press('F6');
+    expect(button).toHaveFocus();
+    click(button);
+    const panel = drawer();
+    const close = within(panel).getByRole('button', { name: 'Close navigation' });
+    const last = within(panel).getAllByRole('button').at(-1);
+    expect(close).toHaveFocus();
+    expect(list.closest('main')).toHaveAttribute('inert');
+    expect(panel.closest('[inert]')).toBeNull();
+    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true });
+    expect(last).toHaveFocus();
+    if (last !== undefined) fireEvent.keyDown(last, { key: 'Tab' });
+    expect(close).toHaveFocus();
+    press('Digit4', { metaKey: true });
+    press('KeyE');
+    expect(decideActions()).toEqual([]);
+    expect(destination('Inbox')).toHaveAttribute('aria-current', 'page');
+    press('Escape');
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    click(button);
+    click(destination('Usage'));
+    expect(screen.getByRole('region', { name: 'Usage' })).toBeVisible();
+    expect(button).toHaveFocus();
+    click(button);
+    click(destination('Inbox'));
+    expect(listbox()).toBe(list);
+    expect(button).toHaveFocus();
+  });
+
+  it('moves focus from the closed compact opener to the current rail destination when widened', async () => {
+    resizeWindow(900);
+    await renderInbox();
+    press('Digit4', { metaKey: true });
+    press('F6');
+    expect(opener()).toHaveFocus();
+    resizeWindow(1100);
+    expect(destination('Usage')).toHaveFocus();
+  });
+
+  it.each([1440, 900])(
+    'restores focus from a wide rail control after palette Escape at %i px',
+    async (width) => {
+      await renderInbox();
+      const grouping = screen.getByRole('combobox', { name: 'Group sessions by' });
+      act(() => grouping.focus());
+      press('KeyK', { metaKey: true });
+      resizeWindow(width);
+      expect(screen.getByRole('textbox', { name: 'Search commands' })).toHaveFocus();
+
+      press('Escape');
+      expect(width === 900 ? opener() : grouping).toHaveFocus();
+    },
+  );
+
+  it('restores focus to compact Navigation after a dialog opened from the wide rail', async () => {
+    await renderInbox();
+    act(() => destination('Inbox').focus());
+    press('KeyK', { metaKey: true });
+    click(screen.getByRole('option', { name: /^Snooze/ }));
+    resizeWindow(900);
+    expect(screen.getByRole('textbox', { name: 'Snooze until' })).toHaveFocus();
+
+    press('Escape');
+    expect(opener()).toHaveFocus();
+  });
+
+  it.each(['Escape', 'Snooze'])(
+    'restores focus after %s when Kept vanishes during widening',
+    async (action) => {
+      resizeWindow(900);
+      const held: { scan?: Deferred<ListResponse> } = {};
+      await renderInbox(withKept(), (fake) => {
+        held.scan = fake.defer('scan');
+      });
+      click(opener());
+      click(destination('Kept'));
+      expect(queue('Kept')).toBeVisible();
+      expect(opener()).toHaveFocus();
+      press('KeyK', { metaKey: true });
+      resizeWindow(1100);
+      held.scan?.resolve(makeList(ROWS));
+      await flush();
+      expect(queue('Inbox')).toBeVisible();
+      expect(screen.getByRole('textbox', { name: 'Search commands' })).toHaveFocus();
+
+      if (action === 'Snooze') {
+        click(screen.getByRole('option', { name: /^Snooze/ }));
+        expect(screen.getByRole('textbox', { name: 'Snooze until' })).toHaveFocus();
+      }
+      press('Escape');
+      expect(destination('Inbox')).toHaveFocus();
+    },
+  );
+
+  it.each([900, 1100])('returns palette focus to visible navigation at %i px', async (width) => {
+    resizeWindow(900);
+    await renderInbox();
+    press('F6');
+    expect(opener()).toHaveFocus();
+    press('KeyK', { metaKey: true });
+    const commands = screen.getByRole('textbox', { name: 'Search commands' });
+    resizeWindow(width);
+    expect(commands).toHaveFocus();
+    press('Escape');
+    expect(width === 900 ? opener() : destination('Inbox')).toHaveFocus();
+  });
+
+  it.each([900, 1100])(
+    'returns focus to visible navigation at %i px after a palette-launched dialog',
+    async (width) => {
+      resizeWindow(900);
+      await renderInbox();
+      press('F6');
+      expect(opener()).toHaveFocus();
+      press('KeyK', { metaKey: true });
+      const palette = screen.getByRole('dialog', { name: 'Command palette' });
+      click(within(palette).getByRole('option', { name: /^Snooze/ }));
+      const input = within(screen.getByRole('dialog', { name: /Snooze/ })).getByRole('textbox', {
+        name: 'Snooze until',
+      });
+      resizeWindow(width);
+      expect(input).toHaveFocus();
+      press('Escape');
+      expect(width === 900 ? opener() : destination('Inbox')).toHaveFocus();
+    },
+  );
 });
 
 describe('InboxView sidebar views', () => {
-  const tab = (name: string) => screen.getByRole('tab', { name });
+  const grouping = () => screen.getByRole('combobox', { name: 'Group sessions by' });
+  const chooseGroup = (name: string) => type(grouping(), name);
   const nav = (name: string) => screen.getByRole('navigation', { name });
 
   it('groups by folder, keeps each view its own selection and remembers the view', async () => {
     await renderInbox();
-    click(tab('Folders'));
+    chooseGroup('folders');
     const folder = within(nav('Folders')).getByRole('button', { name: /proj-01/ });
     expect(folder).toHaveTextContent('~/work/proj-012');
     click(folder);
     expect(shownIds()).toEqual([parser.id, docs.id]);
-    click(tab('Repos'));
+    chooseGroup('repos');
     expect(shownIds()).toEqual([parser.id, login.id, docs.id]);
-    click(tab('Folders'));
+    chooseGroup('folders');
     expect(shownIds()).toEqual([parser.id, docs.id]);
     expect(window.localStorage.getItem('circus.sidebar.view')).toBe('folders');
     cleanup();
     await renderInbox();
-    expect(tab('Folders')).toHaveAttribute('aria-selected', 'true');
+    expect(grouping()).toHaveValue('folders');
   });
 
   it('shows a folder tree where a parent folder holds every session under it', async () => {
     await renderInbox();
-    click(tab('Tree'));
+    chooseGroup('tree');
     const tree = nav('Folder tree');
     click(within(tree).getByRole('button', { name: /^~\/work3/ }));
     expect(shownIds()).toEqual([parser.id, login.id, docs.id]);
@@ -2020,7 +2807,7 @@ describe('InboxView sidebar views', () => {
 
   it('groups by day of last activity', async () => {
     await renderInbox();
-    click(tab('Dates'));
+    chooseGroup('dates');
     const dates = within(nav('Dates'))
       .getAllByRole('button')
       .map((button) => button.textContent);
@@ -2029,13 +2816,41 @@ describe('InboxView sidebar views', () => {
     expect(shownIds()).toEqual([login.id]);
   });
 
+  it('keeps every grouping selection and tree expansion across a destination round trip', async () => {
+    await renderInbox();
+    click(within(nav('Repos')).getByRole('button', { name: /proj-01/ }));
+    chooseGroup('folders');
+    click(within(nav('Folders')).getByRole('button', { name: /proj-00/ }));
+    chooseGroup('tree');
+    const tree = nav('Folder tree');
+    click(within(tree).getByRole('button', { name: /^proj-01/ }));
+    click(within(tree).getByRole('button', { name: 'Collapse ~/work' }));
+    chooseGroup('dates');
+    click(within(nav('Dates')).getByRole('button', { name: /^2026-10-13/ }));
+    click(destination('Archive'));
+    click(destination('Inbox'));
+    expect(grouping()).toHaveValue('dates');
+    expect(shownIds()).toEqual([docs.id]);
+    chooseGroup('tree');
+    expect(within(tree).getByRole('button', { name: 'Expand ~/work' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(shownIds()).toEqual([parser.id, docs.id]);
+    chooseGroup('folders');
+    expect(shownIds()).toEqual([login.id]);
+    chooseGroup('repos');
+    expect(shownIds()).toEqual([parser.id, docs.id]);
+  });
+
   it('drops a selection in another view that has no rows in the split it switches to', async () => {
     await renderInbox();
-    click(tab('Folders'));
+    chooseGroup('folders');
     click(within(nav('Folders')).getByRole('button', { name: /proj-01/ }));
-    click(tab('Repos'));
+    chooseGroup('repos');
+    focusList();
     press('Tab');
-    click(tab('Folders'));
+    chooseGroup('folders');
     expect(shownIds()).toEqual([wokeOlder.id, wokeNewer.id]);
     expect(within(nav('Folders')).getByRole('button', { name: /All folders/ })).toHaveAttribute(
       'aria-current',
@@ -2057,7 +2872,7 @@ describe('InboxView sidebar views', () => {
       woke: true,
     });
     await renderInbox(makeList([today, ...ROWS]));
-    click(tab('Dates'));
+    chooseGroup('dates');
     click(within(nav('Dates')).getByRole('button', { name: /^2026-10-16/ }));
     api.setList(
       makeList([today, wokeTomorrow, ...ROWS], { generated_at: '2026-10-17T12:00:00+00:00' }),
@@ -2067,6 +2882,7 @@ describe('InboxView sidebar views', () => {
     });
     await flush();
     expect(shownIds()).toEqual([today.id]);
+    focusList();
     press('Tab');
     expect(shownIds()).toEqual([wokeOlder.id, wokeNewer.id, wokeTomorrow.id]);
     expect(within(nav('Dates')).getByRole('button', { name: /All dates/ })).toHaveAttribute(
@@ -2077,7 +2893,7 @@ describe('InboxView sidebar views', () => {
 
   it('names the next folder by its whole path when a folder empties', async () => {
     await renderInbox();
-    click(tab('Folders'));
+    chooseGroup('folders');
     click(within(nav('Folders')).getByRole('button', { name: /proj-01/ }));
     press('KeyE', { shiftKey: true });
     press('KeyE', { shiftKey: true });
@@ -2090,7 +2906,7 @@ describe('InboxView sidebar views', () => {
     await renderInbox(
       makeList(ROWS, { agents: [{ source: 'claude-code', agent: 'claude', installed: true }] }),
     );
-    click(tab('Folders'));
+    chooseGroup('folders');
     click(within(nav('Folders')).getByRole('button', { name: /proj-01/ }));
     press('KeyJ');
     press('KeyJ');
@@ -2101,15 +2917,16 @@ describe('InboxView sidebar views', () => {
     ]);
   });
 
-  it('switches the view from the palette', async () => {
+  it('runs Inbox palette commands when a native control opened it', async () => {
     await renderInbox();
-    act(() => {
-      harness.registry.dispatch(inboxListContext, 'sidebarDates');
-    });
-    expect(screen.getByRole('tab', { name: 'Dates' })).toHaveAttribute('aria-selected', 'true');
-    act(() => {
-      harness.registry.dispatch(inboxListContext, 'sidebarTree');
-    });
+    act(() => grouping().focus());
+    press('KeyK', { metaKey: true });
+    expect(screen.getByRole('textbox', { name: 'Search commands' })).toHaveFocus();
+    click(screen.getByRole('option', { name: /^Show the sidebar by date/ }));
+    expect(grouping()).toHaveValue('dates');
+    expect(grouping()).toHaveFocus();
+    press('KeyK', { metaKey: true });
+    click(screen.getByRole('option', { name: /^Show the sidebar as a folder tree/ }));
     expect(screen.getByRole('navigation', { name: 'Folder tree' })).toBeInTheDocument();
   });
 });

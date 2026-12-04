@@ -58,17 +58,6 @@ export function listedRows(
   return kept.length === 0 && snoozed.length === 0 ? sessions : [...sessions, ...kept, ...snoozed];
 }
 
-export function mapSources(
-  sources: SplitSources,
-  each: (rows: readonly SessionRow[]) => readonly SessionRow[],
-): SplitSources {
-  return {
-    sessions: each(sources.sessions),
-    kept: each(sources.kept),
-    snoozed: each(sources.snoozed),
-  };
-}
-
 export const isParkedSplit = (split: Split): split is 'kept' | 'snoozed' =>
   split === 'kept' || split === 'snoozed';
 
@@ -97,7 +86,7 @@ export interface RowIndex {
 }
 
 function buildHaystack(row: SessionRow): string {
-  return [
+  const parts = [
     row.label,
     row.project_label,
     row.project_short,
@@ -106,18 +95,38 @@ function buildHaystack(row: SessionRow): string {
     row.git_branch,
     row.session_id,
     row.agent,
-  ]
-    .filter((part) => part !== null)
-    .join('\n')
-    .toLowerCase();
+  ];
+  let length = 0;
+  for (const part of parts) {
+    if (part !== null) {
+      parts[length] = part;
+      length += 1;
+    }
+  }
+  parts.length = length;
+  return parts.join('\n').toLowerCase();
 }
 
 const HAS_OFFSET = /(?:Z|[+-]\d\d(?::?\d\d)?)$/i;
 
 // ringleader reads an offset-less timestamp as UTC; Date.parse would read it as local
 export function parseMtime(mtime: string): number {
-  const naive = /T\d\d:\d\d/.test(mtime) && !HAS_OFFSET.test(mtime);
+  const naive = !HAS_OFFSET.test(mtime) && /T\d\d:\d\d/.test(mtime);
   return Date.parse(naive ? `${mtime}Z` : mtime);
+}
+
+function newestFromOldest(keyed: readonly { id: string; ms: number }[]): string[] {
+  const newestFirst: string[] = [];
+  let end = keyed.length;
+  for (let start = end - 1; start >= 0; start -= 1) {
+    if (keyed[start - 1]?.ms === keyed[start]?.ms) continue;
+    for (let index = start; index < end; index += 1) {
+      const entry = keyed[index];
+      if (entry !== undefined) newestFirst.push(entry.id);
+    }
+    end = start;
+  }
+  return newestFirst;
 }
 
 export function indexRows(rows: readonly SessionRow[]): RowIndex {
@@ -127,12 +136,18 @@ export function indexRows(rows: readonly SessionRow[]): RowIndex {
     mtimeMs.set(row.id, parseMtime(row.mtime));
     haystack.set(row.id, buildHaystack(row));
   }
-  const keyed = [...mtimeMs].map(([id, ms]) => ({ id, ms }));
-  const order = (direction: number) =>
-    [...keyed]
-      .sort((a, b) => (a.ms - b.ms) * direction || compareStrings(a.id, b.id))
-      .map(({ id }) => id);
-  return { mtimeMs, haystack, oldestFirst: order(1), newestFirst: order(-1) };
+  const keyed = Array.from(mtimeMs, ([id, ms]) => ({ id, ms }));
+  // Invalid times compare by ID in both directions, so sort them from the original order.
+  const newestWithInvalid = keyed.some(({ ms }) => Number.isNaN(ms))
+    ? [...keyed].sort((a, b) => b.ms - a.ms || compareStrings(a.id, b.id)).map(({ id }) => id)
+    : null;
+  keyed.sort((a, b) => a.ms - b.ms || compareStrings(a.id, b.id));
+  return {
+    mtimeMs,
+    haystack,
+    oldestFirst: keyed.map(({ id }) => id),
+    newestFirst: newestWithInvalid ?? newestFromOldest(keyed),
+  };
 }
 
 export function hiddenIds(entries: readonly OutboxEntry[]): ReadonlySet<string> {

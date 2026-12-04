@@ -4,7 +4,7 @@
 
 `just setup` installs dependencies (`pnpm install --frozen-lockfile`), the lefthook git hooks, and runs `just doctor`. The doctor checks Node 24, pnpm, cargo, rustup components, lefthook, just, the installed core, DOM and React source entries in `node_modules/@shortcutkit`, git hooks, `jq` and `gh` (warnings), the pinned ringleader version and the golden documents (warning only).
 
-`just check` is the gate: prettier, eslint, tsc, vitest, vite build, `cargo fmt --check`, clippy `-D warnings`, cargo test, and the `sandbox-env.sh` test. CI runs the same recipe.
+`just check` is the gate: prettier, eslint, tsc, vitest, vite build, `cargo fmt --check`, clippy `-D warnings`, cargo test, and `just test-scripts` (sandbox environment and screenshot capture tests). CI runs the same recipe.
 
 ShortcutKit is installed directly from GitHub using Git subdirectory dependencies in `package.json`, all pinned to the same full commit. `pnpm-lock.yaml` records the revision and archive integrity for local and CI installs. The pinned revision ships TypeScript sources without built `dist/` files, so `vite.config.ts` aliases and `tsconfig.json` paths target each installed `src/index.ts`. TypeScript also includes core’s ambient timer declarations from `src/globals.d.ts`. Vite compiles the packages as part of Circus and deduplicates the shared runtimes. Both doctor commands verify the source entries. To upgrade, change all three Git pins together, regenerate the lockfile with `pnpm install`, and run `just check`.
 
@@ -25,7 +25,7 @@ The world is rebuilt on every launch, so a sandbox launch starts without a list 
 
 ## The fake harness
 
-`pnpm dev:fake` serves the whole Inbox and the Usage tab in a plain browser over the in-memory API in `src/dev/memoryApi.ts`: list, reading pane, the Today, Snoozed and Kept splits, all eight decisions with undo, multi-selection and bulk decisions, snooze dialog, next steps, the `t` hand-off, dry-run resume toast, ⌘K palette, and the setup screen. No Tauri, no `rl`. It is what agent-browser drives.
+`pnpm dev:fake` serves the whole workspace in a plain browser over the in-memory API in `src/dev/memoryApi.ts`. It includes the Inbox filters, Snoozed and Kept destinations, the conversation reader and all eight decisions with undo, multi-selection, Overview, Usage, dry-run resume and triage hand-off, the palette and the setup screen. Use it with agent-browser for browser QA. It runs without Tauri or `rl`.
 
 The fake decides as the guarded `rl session` verbs do, so QA in the harness sees real outcomes: archive, delete and harvest are refused without a five-field numeric fingerprint (the synthetic rows carry real-shaped ones), then for a lifecycle block (`cannot <action> …`), a session that left the registry or a changed `mtime`, then for a running or presence-unknown session, in that order; keep, keep going, unkeep and wake on a missing session are `failed`; keep moves a session into `kept` and unkeep moves it back, clearing its snooze and reviewed mark, while unkeep of a session that is not kept is `ok` with `wrote: false`; snooze moves a session into `snoozed` and wake moves it back, clearing the snooze and the reviewed mark (`ok`, `wrote: false` when it is not snoozed), and a snooze whose time has passed is listed as a woke inbox row; every 50th synthetic session starts kept and every 100th starts snoozed, a fifth of those with no wake date; a snooze without `until` is rejected as `invalid_argument` the way Rust rejects it, and an unparsable, offset-less or past `until` is refused.
 
@@ -41,17 +41,49 @@ Example: `VITE_FAKE_ROWS=5000 VITE_FAKE_LATENCY_MS=0 pnpm dev:fake`.
 
 QA each Inbox behavior in the harness:
 
-- keys `j`/`k`/arrows, `/` search, Tab and ⇧Tab splits, `Esc` back;
-- the sidebar's Repos, Folders, Tree and Dates tabs (selection per tab, an emptied selection offering the next entry), dragging, arrow-stepping and double-clicking its divider;
+- `j`/`k` and arrows, `/` search, Tab and ⇧Tab split cycling from list focus, F6 and ⇧F6 regions, Esc back and regular keyboard behavior in native controls.
+- The Repos, Folders, Tree and Dates groupings, each with its remembered scope. Drag, arrow-step and double-click the rail divider. Resize across 1100 px during a drag, then reopen the compact drawer, verify its Tab trap and close it with Esc.
 - `e`, ⇧E, `#`, `h` (dialog: typed text, picker, presets, ⌘Enter), `s`, `r`, each followed by `z` within the window, and again after the window to see the row stay hidden;
 - the Today and Snoozed splits: Today lists the rows active today and moves on with the next day's list; a row snoozed with `h` appears in Snoozed with its wake time; `w` (and the reading pane's Wake now) sends it back to the inbox, `z` undoes, `h` re-snoozes; `w` on an inbox row and `s`/`r` on a snoozed row are refused with a toast;
 - the Kept split: a row kept with `s` appears there newest first; `u` (and the reading pane's Return to inbox) sends it back to Recent/All, `z` undoes; `u` on an inbox row and `h`/`s`/`r` on a kept row are refused with a toast;
 - `o` / Enter: dry-run toast;
 - selection: click, ⌘-click (and ⌘-click deselecting the last row), ⇧-click, ⇧J/⇧K and ⇧↓/⇧↑, Home/End and ⇧Home/⇧End, ⌘A in the list and in the search box or palette, Esc clearing the selection first, double-click resuming; `x` selects, ⇧8 selects all; a decision on several rows: confirm dialog for archive/delete, one batch toast, `z` undoes the unsent members;
-- `t`: agent picker with several agents, dry-run hand-off toast; next-steps strip buttons;
-- ⌘K palette and its commands; ⌘1–⌘4 tabs;
-- the Usage tab (⌘4): the Local, Subscription and Token sections; Local periods and group-by, bars in UTC days; per-account Refresh, stale ("as of"), refused and diagnostic cards, hidden accounts and unhide; the "+" dialog for each provider (API key, Codex folder and sign-in dry run), edit and remove; a card with an unknown provider or credential renders neutral; an old `rl` shows the update prompt;
+- `t`, the agent picker and dry-run hand-off. In Overview, try the next-step buttons and the return to a filtered queue.
+- Reader Details and More, all applicable actions and undo, a single mark off the cursor and multi-selection. Keep a mark while closing More with Esc, then check focus after dismissing a confirmation.
+- ⌘K palette and its commands, and ⌘1–⌘4 destinations. Leave the queue for Overview or Usage and verify its query, marks and scroll survive the return.
+- Usage (⌘4) has Local periods, grouping and UTC charts, per-account Refresh, stale and diagnostic cards, and hidden accounts. Exercise the add, edit and remove flows and Codex sign-in dry run. Verify Usage retains its section, period and report across navigation and resizing.
 - `window.circusFake.requestClose()` with one pending decision: overlay, "Discard unsent".
+
+### Screenshot replay
+
+With `agent-browser`, its headless Chromium and Python 3.9 or later installed, run the capture command from the checkout. Choose a new output directory outside the checkout.
+
+```sh
+timeout 900 python3 scripts/design/capture.py /tmp/circus-gallery
+```
+
+The command starts and closes its own loopback fake server and browser session. It freezes the browser's wall clock, selects the same synthetic session for each image, and captures wide (1440 × 960) and compact (900 × 560) in both themes, plus the compact drawer in both themes. Open the output's `index.html`. The manifest records the revision, whether the working copy was dirty, the selected session ID, viewport measurements, image hashes and browser errors. Run again into a new directory to compare hashes on the same host.
+
+Pass `--fixture synthetic --baseline /path/to/before` to compare against captures of `claude-code:s1856` from the default 2,000-row fake world. The baseline directory needs four PNGs named `1440-960-dark.png`, `1440-960-light.png`, `900-560-dark.png` and `900-560-light.png` and a `manifest.json` identifying the same session in each image. The command checks these files before capture. The drawer images are additional current views.
+
+Current manifests use a `scenes` array whose entries contain `image` and `selected_id`. The original list-shaped manifests are also accepted: each entry has `image` and a singleton `selected` array. Older galleries that record only headings cannot establish session identity. A faithful replay needs the exact captured source state, including any local changes; the recorded commit alone cannot reproduce a dirty capture. If that state is unavailable, either start a fresh comparison or add each image's `selected_id` after independently verifying it from the saved capture data. A heading or filename alone is insufficient; keep the original images when migrating their manifest.
+
+For focused browser QA, start `VITE_FAKE_FIXTURE=visual pnpm dev:fake`. Open the URL with a `scene` query parameter to vary the fixture. Use real browser time for outbox and undo tests.
+
+| Scene              | Expected behavior                                                                                         |
+| ------------------ | --------------------------------------------------------------------------------------------------------- |
+| `legacy`           | Parked destinations are absent and Overview shows legacy Waking soon rows.                                |
+| `no-home`          | The queue loads and Overview reports that summary data is unavailable.                                    |
+| `loading`          | The list starts uncached and loads after at least three seconds.                                          |
+| `error`            | Initial list and scan fail. Retry loads the workspace.                                                    |
+| `empty`            | The list and Overview show empty states.                                                                  |
+| `stale`            | The first tail response is older than its row. Select a different row and return to fetch a current tail. |
+| `truncated`        | The tail shows an excerpt with the truncation notice.                                                     |
+| `tail-error`       | The reader shows the conversation error and its details.                                                  |
+| `tail-unavailable` | The reader shows that the transcript is unavailable.                                                      |
+| `long`             | The first row has long labels, several badges and long details for checking compact overflow.             |
+
+Component tests cover additional response combinations, including a parked key disappearing during use and a failed refresh with an existing stale tail. The fixture and clock apply only to the fake browser workflow.
 
 ## Performance
 
@@ -64,9 +96,9 @@ Targets:
 Measure in the fake harness (dev-only marks from `src/inbox/perfMarks.ts`, absent from the production bundle):
 
 1. Run `pnpm dev:fake` and open it with agent-browser.
-2. Hold or repeat `j`.
-3. Read `performance.getEntriesByType('measure')` through agent-browser's JS evaluation and take the median of the `select-to-paint:*` and `select-to-pane:*` durations. For a prefetched tail the pane measure should land in the same frame as the paint measure.
-4. Cold first paint: reload with the cache on (`VITE_FAKE_CACHE` unset) and read the first row's appearance time relative to `performance.timeOrigin`. In `Circus.app`, relaunch after one successful list and check the list is visible immediately with the "Cached · refreshing…" chip.
+2. With the session list focused, let the initial tail prefetch land. Hold or repeat `j` and record host load while sampling.
+3. Read `performance.getEntriesByType('measure')` through agent-browser's JS evaluation. Keep the raw `select-to-paint:*` and `select-to-pane:*` entries and take their medians. Match measures by session ID to verify that a prefetched pane lands in the same frame as the selection.
+4. Reload with the cache on (`VITE_FAKE_CACHE` unset). Use a browser init script with a `MutationObserver` for the first session row and measure from `performance.timeOrigin`. Confirm that row appeared with "Cached · refreshing…". In `Circus.app`, relaunch after one successful list and look for the cached row and chip before the live list lands.
 
 Budget tests: `pnpm test` runs every `*.perf.test.ts*` (derive chain, `indexRows`, `parseSnooze`, one `j` keypress re-render count) in a second vitest pass with `--no-file-parallelism`, after the rest of the suite, so sibling test workers do not compete for the CPU they measure. Ringleader's budgets are in its `tests/test_contract_perf.py` (`uv run python -m pytest tests/test_contract_perf.py` there). The thresholds are requirements: when a change fails one, fix the code rather than the number. A wall-clock budget sits at about twice the slowest median CI has recorded for unchanged code.
 
@@ -98,5 +130,7 @@ These need the native window and are run by hand; agents do not run them. Use th
 10. Hold `j` over a long list: it scrolls smoothly and the reading pane follows.
 11. ⌘A in the SANDBOX app's session list selects every row; with the search box focused it selects the search text.
 12. View › Appearance: Light and Dark switch the title bar, the menus and the whole UI at once, and exactly one item stays checked, including after clicking the checked one. With Follow System, toggling System Settings › Appearance switches the app live. The choice survives a relaunch, and a choice made in the SANDBOX app does not change `Circus.app`.
-13. Usage tab in the SANDBOX app (⌘4): Local shows the world's token usage; Subscription and Token list the accounts the world has; adding an account with a dummy key, editing, removing and unhiding work and write only the world's secret file; Codex Sign in shows the dry-run toast. With real credentials (`Circus.app` only, by hand): Refresh a Claude, Codex, Droid, OpenCode Go and OpenRouter account and check each console link opens in the browser.
+13. In SANDBOX, open Usage (⌘4). Check Local token usage and the Subscription and Token accounts. Add an account with a dummy key, edit, remove and unhide it. Confirm the world secret file receives the changes and Codex Sign in shows the dry-run toast. In `Circus.app`, refresh each real provider and check that its console link opens in the browser.
 14. Onboarding in `Circus.app` with a fresh `setup.json`: the setup screen says which ringleader it will use; Install (or Update) installs the pinned release; Start runs the presence step and, if ticked, skills and hooks, then opens the Inbox. If the presence step fails, the Inbox opens with a warning toast and the presence banner offers the retry.
+15. Resize SANDBOX to the minimum window size in both theme settings. Check the conversation and Session details, open Navigation, tab through the drawer and press Esc to return to its opener. Widen it again with the drawer open and verify focus returns to the rail. In a wide window, start a rail drag, narrow the window and widen it again to verify the saved width returns.
+16. In SANDBOX, Tab to Time filter and open the select with Space. Use the arrow keys to highlight another filter while the session cursor stays put. Press Enter to commit and verify the filter takes effect and the cursor moves to the first row when the queue has results. Repeat with Group sessions by. Check that the arrow keys stay inside the open select, then commit a different grouping and verify the rail updates.

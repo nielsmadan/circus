@@ -1,8 +1,9 @@
-import { memo, type ReactElement, type ReactNode } from 'react';
+import { memo, useId, useState, type ReactElement } from 'react';
 import type { SessionRow } from '../api/types';
-import { inboxListContext, type InboxListAction } from '../shortcuts/contexts';
-import { useShortcuts, useRegistry } from '@shortcutkit/react';
-import { isSnoozed, offers } from './derive';
+import type { ReadingPaneProps } from '../workspace';
+import { isSnoozed } from './derive';
+import { plural } from './messages';
+import { SessionActions } from './SessionActions';
 import { DAY_FORMAT, formatted, MOMENT_FORMAT, NO_WAKE_DATE } from './timeFormats';
 
 function parked(row: SessionRow): string | null {
@@ -15,6 +16,7 @@ function parked(row: SessionRow): string | null {
 
 function fields(row: SessionRow): readonly (readonly [string, string | null])[] {
   return [
+    ['Title', row.label],
     ['Project', row.project_short],
     ['Agent', row.agent],
     ['Status', row.status],
@@ -30,79 +32,114 @@ function fields(row: SessionRow): readonly (readonly [string, string | null])[] 
   ];
 }
 
-type ActionList = readonly (readonly [InboxListAction, string])[];
-
-const ACTIONS: ActionList = [
-  ['unkeep', 'Return to inbox'],
-  ['wake', 'Wake now'],
-  ['harvestArchive', 'Harvest & archive'],
-  ['archive', 'Archive'],
-  ['delete', 'Delete'],
-  ['snooze', 'Snooze'],
-  ['keep', 'Keep'],
-  ['keepGoing', 'Keep going'],
-  ['resume', 'Resume'],
-];
-
-const ActionButton = memo(function ActionButton({
-  action,
-  label,
+const SessionDetails = memo(function SessionDetails({
+  row,
 }: {
-  readonly action: InboxListAction;
-  readonly label: string;
+  readonly row: SessionRow;
 }): ReactElement {
-  const registry = useRegistry();
-  const shortcut = useShortcuts(inboxListContext, action).labels[0];
+  const [expanded, setExpanded] = useState(false);
+  const id = useId();
+  const metricsId = `${id}-metrics`;
+  const metrics = [plural(row.message_count, 'message'), row.size_human]
+    .filter(Boolean)
+    .join(' · ');
   return (
-    <button
-      type="button"
-      tabIndex={-1}
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={() => registry.dispatch(inboxListContext, action)}
-      className="flex items-center gap-1.5 rounded border border-neutral-300 px-2 py-1 text-sm hover:bg-neutral-500/10 dark:border-neutral-700"
-    >
-      {label}
-      {shortcut && <kbd className="font-mono text-xs opacity-60">{shortcut}</kbd>}
-    </button>
+    <div className="min-w-0 shrink-0 border-t border-[#d6dfd8] pt-1.5 dark:border-[#2e3936]">
+      <button
+        type="button"
+        aria-describedby={metricsId}
+        aria-expanded={expanded}
+        aria-controls={id}
+        aria-label="Session details"
+        onClick={() => setExpanded((current) => !current)}
+        className="flex max-w-full items-center gap-1.5 rounded py-1 text-left text-xs text-[#56685f] hover:text-[#263e32] dark:text-[#aebfb5] dark:hover:text-[#e8f0ea]"
+      >
+        <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>
+        <span className="shrink-0 font-medium">Session details</span>
+        <span aria-hidden="true">·</span>
+        <span id={metricsId} className="truncate tabular-nums">
+          {metrics}
+        </span>
+      </button>
+      <div
+        key={row.id}
+        id={id}
+        role="group"
+        aria-label="Session metadata"
+        hidden={!expanded}
+        tabIndex={expanded ? 0 : undefined}
+        className="max-h-[min(9rem,25dvh)] overflow-y-auto overscroll-contain py-2 pr-3"
+      >
+        {expanded && (
+          <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
+            {fields(row).map(([name, value]) => (
+              <div key={name} className="contents">
+                <dt className="text-[#56685f] dark:text-[#aebfb5]">{name}</dt>
+                <dd className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                  {value === null || value === '' ? '—' : value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
+    </div>
   );
 });
-
-export interface ReadingPaneProps {
-  readonly row: SessionRow | null;
-  readonly conversation: ReactNode;
-}
 
 export const ReadingPane = memo(function ReadingPane({
   row,
   conversation,
+  selection,
+  activeQueue,
+  focusFallbackId,
+  onAction,
+  onClearSelection,
 }: ReadingPaneProps): ReactElement {
-  if (row === null) {
-    return (
-      <section aria-label="Reading pane" className="p-6 text-sm opacity-60">
-        No session selected
-      </section>
-    );
-  }
   return (
     <section
       aria-label="Reading pane"
-      className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-4"
+      className={
+        row === null
+          ? 'p-6 text-sm opacity-60'
+          : 'flex h-full min-h-0 min-w-0 flex-col gap-3 overflow-hidden px-4 py-3 lg:px-7 lg:py-5'
+      }
     >
-      <h2 className="text-lg font-semibold break-words">{row.label}</h2>
-      <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-        {fields(row).map(([name, value]) => (
-          <div key={name} className="contents">
-            <dt className="opacity-60">{name}</dt>
-            <dd className="min-w-0 break-words">{value === null || value === '' ? '—' : value}</dd>
-          </div>
-        ))}
-      </dl>
-      <div className="flex flex-wrap gap-2">
-        {ACTIONS.filter(([action]) => offers(action, row)).map(([action, label]) => (
-          <ActionButton key={action} action={action} label={label} />
-        ))}
-      </div>
+      {row === null ? (
+        'No session selected'
+      ) : (
+        <header className="min-w-0 shrink-0 space-y-1">
+          <h2 title={row.label} className="truncate text-lg leading-tight font-semibold lg:text-xl">
+            {row.label}
+          </h2>
+          <p className="flex min-w-0 items-center gap-1.5 text-xs text-[#56685f] dark:text-[#aebfb5]">
+            <span title={row.project_short} className="min-w-0 truncate">
+              {row.project_short}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="min-w-0 truncate">{row.agent}</span>
+            <span aria-hidden="true">·</span>
+            <span className="min-w-0 truncate first-letter:uppercase">{row.status}</span>
+            <span aria-hidden="true">·</span>
+            <span className="shrink-0">{row.age_human}</span>
+          </p>
+          {row.what_it_is && (
+            <p className="line-clamp-2 text-sm text-[#43584b] [overflow-wrap:anywhere] dark:text-[#c0cdc6]">
+              {row.what_it_is}
+            </p>
+          )}
+        </header>
+      )}
+      <SessionActions
+        row={row}
+        selection={selection}
+        activeQueue={activeQueue}
+        focusFallbackId={focusFallbackId}
+        onAction={onAction}
+        onClearSelection={onClearSelection}
+      />
       {conversation}
+      {row !== null && <SessionDetails row={row} />}
     </section>
   );
 });

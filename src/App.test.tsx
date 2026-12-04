@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import type { InboxController } from './inbox/useInbox';
 import { createFakeApi, okOutcome, type FakeApi } from './test/fakeApi';
-import { makeList, makeRow } from './test/fixtures';
-import { shortcutHarness, type ShortcutHarness } from './test/shortcuts';
+import { makeKeptRow, makeList, makeRow } from './test/fixtures';
+import { pressShortcut, shortcutHarness, type ShortcutHarness } from './test/shortcuts';
 
 const captured = vi.hoisted(() => ({
   controller: null as InboxController | null,
@@ -42,11 +42,18 @@ const rowA = makeRow({ id: 'claude-code:a', session_id: 'a', label: 'fix flaky l
 const rowB = makeRow({ id: 'claude-code:b', session_id: 'b', label: 'fix parser' });
 
 beforeEach(async () => {
+  window.localStorage.clear();
   harness = await shortcutHarness();
   api = createFakeApi(makeList([rowA, rowB]));
 });
 
 const renderApp = () => render(<App api={api} />, { wrapper: harness.wrapper });
+const navigation = () => screen.getByRole('navigation', { name: 'Workspace' });
+const destination = (name: string) => within(navigation()).getByRole('button', { name });
+const panel = (name: string) => screen.getByRole('region', { name });
+const listbox = () => screen.getByRole('listbox', { name: 'Sessions' });
+const search = () => screen.getByRole('searchbox', { name: 'Search sessions' });
+const timeFilter = () => screen.getByRole('combobox', { name: 'Time filter' });
 
 function controller(): InboxController {
   if (captured.controller === null) throw new Error('App has not rendered');
@@ -54,60 +61,134 @@ function controller(): InboxController {
 }
 
 describe('App shell', () => {
-  it('lists the tabs in order with Inbox selected and visible', () => {
+  it('lists available destinations in order with Inbox selected and visible', () => {
     renderApp();
-    const tabs = within(screen.getByRole('tablist', { name: 'Sections' })).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Inbox', 'Archive', 'Harvests', 'Usage']);
-    expect(screen.getByRole('tab', { name: 'Inbox' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tabpanel', { name: 'Inbox' })).toBeVisible();
+    expect(within(navigation()).getAllByRole('button')).toEqual([
+      destination('Inbox'),
+      destination('Archive'),
+      destination('Harvests'),
+      destination('Usage'),
+      destination('Overview'),
+    ]);
+    expect(destination('Inbox')).toHaveAttribute('aria-current', 'page');
+    expect(panel('Inbox')).toBeVisible();
   });
 
-  it('styles the selected section tab as selected', async () => {
+  it('switches to a placeholder while keeping the same Inbox panel mounted', async () => {
     renderApp();
-    const selectedStyle = 'aria-selected:bg-blue-500/15';
-    expect(screen.getByRole('tab', { name: 'Inbox' })).toHaveClass(selectedStyle);
-    await userEvent.click(screen.getByRole('tab', { name: 'Archive' }));
-    expect(screen.getByRole('tab', { name: 'Archive' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tab', { name: 'Archive' })).toHaveClass(selectedStyle);
-  });
-
-  it('switches to a stub while keeping the Inbox panel mounted', async () => {
-    renderApp();
-    await userEvent.click(screen.getByRole('tab', { name: 'Archive' }));
-    const archive = screen.getByRole('tabpanel', { name: 'Archive' });
+    const inbox = panel('Inbox');
+    await userEvent.click(destination('Archive'));
+    const archive = panel('Archive');
     expect(within(archive).getByText('Not built yet')).toBeVisible();
-    const inbox = screen
-      .getAllByRole('tabpanel', { hidden: true })
-      .find((p) => p.id === 'panel-Inbox');
     expect(inbox).toBeInTheDocument();
     expect(inbox).not.toBeVisible();
+    expect(destination('Archive')).toHaveAttribute('aria-current', 'page');
+    await userEvent.click(destination('Inbox'));
+    expect(panel('Inbox')).toBe(inbox);
   });
 
-  it('activates a focused section tab with Enter', async () => {
+  it('uses native Tab and Enter on rail controls', async () => {
     renderApp();
     await act(async () => {});
-    fireEvent.keyDown(document.body, { key: '/', code: 'Slash' });
-    expect(screen.getByRole('searchbox', { name: 'Search sessions' })).toHaveFocus();
-    await userEvent.tab({ shift: true });
-    const usage = screen.getByRole('tab', { name: 'Usage' });
-    expect(usage).toHaveFocus();
+    await userEvent.tab();
+    expect(destination('Inbox')).toHaveFocus();
+    await userEvent.tab();
+    expect(destination('Archive')).toHaveFocus();
     await userEvent.keyboard('{Enter}');
-    expect(usage).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tabpanel', { name: 'Usage' })).toBeVisible();
+    expect(panel('Archive')).toBeVisible();
     expect(api.count('resume')).toBe(0);
   });
 
-  it('switches tabs with ⌘2, ⌘3, ⌘4 and ⌘1', async () => {
+  it('switches destinations with ⌘2, ⌘3, ⌘4 and ⌘1', async () => {
     renderApp();
     await userEvent.keyboard('{Meta>}2{/Meta}');
-    expect(screen.getByRole('tab', { name: 'Archive' })).toHaveAttribute('aria-selected', 'true');
+    expect(destination('Archive')).toHaveAttribute('aria-current', 'page');
     await userEvent.keyboard('{Meta>}3{/Meta}');
-    expect(screen.getByRole('tab', { name: 'Harvests' })).toHaveAttribute('aria-selected', 'true');
+    expect(destination('Harvests')).toHaveAttribute('aria-current', 'page');
     await userEvent.keyboard('{Meta>}4{/Meta}');
-    expect(screen.getByRole('tab', { name: 'Usage' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tabpanel', { name: 'Usage' })).toBeVisible();
+    expect(destination('Usage')).toHaveAttribute('aria-current', 'page');
+    expect(panel('Usage')).toBeVisible();
     await userEvent.keyboard('{Meta>}1{/Meta}');
-    expect(screen.getByRole('tab', { name: 'Inbox' })).toHaveAttribute('aria-selected', 'true');
+    expect(destination('Inbox')).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('uses the remembered ordinary split when returning to Inbox from Kept', async () => {
+    api.setList(makeList([rowA, rowB], { kept: [makeKeptRow()], snoozed: [] }));
+    renderApp();
+    await act(async () => {});
+    expect(destination('Snoozed')).toHaveAttribute('aria-description', '0 sessions');
+    await userEvent.selectOptions(timeFilter(), 'all');
+    await userEvent.click(destination('Kept'));
+    expect(panel('Kept')).toBeVisible();
+    expect(screen.queryByRole('combobox', { name: 'Time filter' })).toBeNull();
+    await userEvent.keyboard('{Meta>}1{/Meta}');
+    expect(destination('Inbox')).toHaveAttribute('aria-current', 'page');
+    expect(timeFilter()).toHaveValue('all');
+    await userEvent.click(destination('Snoozed'));
+    await userEvent.click(destination('Inbox'));
+    expect(timeFilter()).toHaveValue('all');
+  });
+
+  it('cycles workspace regions in both directions and skips hidden queue regions', async () => {
+    renderApp();
+    await act(async () => {});
+    pressShortcut('F6');
+    expect(destination('Inbox')).toHaveFocus();
+    pressShortcut('F6');
+    expect(search()).toHaveFocus();
+    pressShortcut('F6');
+    expect(listbox()).toHaveFocus();
+    pressShortcut('F6');
+    expect(within(panel('Reading pane')).getByRole('button', { name: /^Harvest/ })).toHaveFocus();
+    pressShortcut('F6', { shiftKey: true });
+    expect(listbox()).toHaveFocus();
+    pressShortcut('Digit4', { metaKey: true });
+    pressShortcut('F6');
+    expect(destination('Usage')).toHaveFocus();
+    pressShortcut('F6', { shiftKey: true });
+    expect(destination('Usage')).toHaveFocus();
+  });
+
+  it('gives native selects arrows, Enter, typeahead and Tab', async () => {
+    renderApp();
+    await act(async () => {});
+    const user = userEvent.setup();
+    const grouping = screen.getByRole('combobox', { name: 'Group sessions by' });
+    const before = listbox().getAttribute('aria-activedescendant');
+    act(() => grouping.focus());
+    expect(pressShortcut('ArrowDown', { key: 'ArrowDown' }).defaultPrevented).toBe(false);
+    expect(pressShortcut('Enter', { key: 'Enter' }).defaultPrevented).toBe(false);
+    expect(pressShortcut('KeyJ', { key: 'j' }).defaultPrevented).toBe(false);
+    expect(listbox()).toHaveAttribute('aria-activedescendant', before);
+    await user.selectOptions(grouping, 'folders');
+    await user.tab();
+    expect(
+      within(screen.getByRole('navigation', { name: 'Folders' })).getByRole('button', {
+        name: /^All folders/,
+      }),
+    ).toHaveFocus();
+    act(() => timeFilter().focus());
+    expect(pressShortcut('ArrowUp', { key: 'ArrowUp' }).defaultPrevented).toBe(false);
+    await user.selectOptions(timeFilter(), 'all');
+    await user.tab();
+    expect(listbox()).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(timeFilter()).toHaveValue('woke');
+    expect(listbox()).toHaveFocus();
+    expect(api.count('resume')).toBe(0);
+  });
+
+  it('lets a focused reader button handle Enter before Inbox actions', async () => {
+    renderApp();
+    await act(async () => {});
+    act(() =>
+      within(panel('Reading pane'))
+        .getByRole('button', { name: /^Snooze/ })
+        .focus(),
+    );
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByRole('dialog', { name: /^Snooze/ })).toBeVisible();
+    expect(api.count('resume')).toBe(0);
   });
 
   it('opens the command palette with ⌘K', async () => {
@@ -116,34 +197,64 @@ describe('App shell', () => {
     expect(screen.getByRole('dialog', { name: 'Command palette' })).toBeInTheDocument();
   });
 
-  it('lists Go to Usage in the command palette and runs it', async () => {
+  it('runs Go to Usage and the unbound Go to Overview from the command palette', async () => {
     renderApp();
     await userEvent.keyboard('{Meta>}k{/Meta}');
     const palette = screen.getByRole('dialog', { name: 'Command palette' });
     await userEvent.click(within(palette).getByRole('option', { name: /Go to Usage/ }));
-    expect(screen.getByRole('tab', { name: 'Usage' })).toHaveAttribute('aria-selected', 'true');
+    expect(destination('Usage')).toHaveAttribute('aria-current', 'page');
+    await userEvent.keyboard('{Meta>}k{/Meta}');
+    const commands = within(screen.getByRole('dialog', { name: 'Command palette' }));
+    expect(commands.getAllByRole('option')).toHaveLength(5);
+    await userEvent.click(commands.getByRole('option', { name: /Go to Overview/ }));
+    expect(destination('Overview')).toHaveAttribute('aria-current', 'page');
+    expect(panel('Overview')).toBeVisible();
   });
 
-  it('asks for usage only once the Usage tab is first opened', async () => {
+  it('asks for usage only once Usage is first opened', async () => {
     renderApp();
     await act(async () => {});
     expect(api.count('usageSupported')).toBe(0);
-    await userEvent.click(screen.getByRole('tab', { name: 'Usage' }));
+    await userEvent.click(destination('Usage'));
     await act(async () => {});
     expect(api.count('usageSupported')).toBe(1);
     expect(api.count('usageLocal')).toBe(1);
     expect(
-      within(screen.getByRole('tabpanel', { name: 'Usage' })).getByRole('rowheader', {
+      within(panel('Usage')).getByRole('rowheader', {
         name: 'alpha',
       }),
     ).toBeInTheDocument();
+  });
+
+  it('retains the Usage panel, local period and cached group when navigating away', async () => {
+    renderApp();
+    await userEvent.click(destination('Usage'));
+    const usage = panel('Usage');
+    await userEvent.click(within(usage).getByRole('radio', { name: '30 days' }));
+    await userEvent.click(within(usage).getByRole('radio', { name: 'Model' }));
+    const report = within(usage).getByRole('table');
+    expect(api.count('usageLocal')).toBe(3);
+    await userEvent.click(destination('Harvests'));
+    await userEvent.click(destination('Usage'));
+    expect(panel('Usage')).toBe(usage);
+    expect(within(usage).getByRole('table')).toBe(report);
+    expect(within(usage).getByRole('radio', { name: '30 days' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(within(usage).getByRole('radio', { name: 'Model' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(api.count('usageSupported')).toBe(1);
+    expect(api.count('usageLocal')).toBe(3);
   });
 
   it('leaves the inbox view alone while the Usage view loads and changes', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     try {
       renderApp();
-      fireEvent.click(screen.getByRole('tab', { name: 'Usage' }));
+      fireEvent.click(destination('Usage'));
       for (let i = 0; i < 10; i += 1) await act(async () => {});
       const before = captured.inboxRenders;
       fireEvent.click(screen.getByRole('radio', { name: '30 days' }));
@@ -155,15 +266,51 @@ describe('App shell', () => {
     }
   });
 
+  it('blocks destination shortcuts and rail navigation while an Inbox modal is open', async () => {
+    renderApp();
+    await act(async () => {});
+    pressShortcut('KeyH');
+    const dialog = screen.getByRole('dialog', { name: /^Snooze/ });
+    pressShortcut('Digit4', { metaKey: true });
+    fireEvent.click(destination('Archive'));
+    expect(destination('Inbox')).toHaveAttribute('aria-current', 'page');
+    expect(within(dialog).getByRole('textbox')).toHaveFocus();
+    pressShortcut('Escape');
+    pressShortcut('Digit4', { metaKey: true });
+    expect(destination('Usage')).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('blocks destination navigation while the Usage account dialog is open', async () => {
+    renderApp();
+    await userEvent.click(destination('Usage'));
+    await userEvent.click(screen.getByRole('tab', { name: 'Subscription' }));
+    const add = screen.getByRole('button', { name: /^Add (a subscription )?account$/ });
+    await userEvent.click(add);
+    const dialog = screen.getByRole('dialog', { name: 'Add an account' });
+    pressShortcut('Digit1', { metaKey: true });
+    fireEvent.click(destination('Overview'));
+    expect(destination('Usage')).toHaveAttribute('aria-current', 'page');
+    expect(dialog).toBeVisible();
+    pressShortcut('Escape');
+    expect(add).toHaveFocus();
+    pressShortcut('Digit1', { metaKey: true });
+    expect(panel('Inbox')).toBeVisible();
+  });
+
   it('shows the finishing overlay on close and exits once the sent change finishes', async () => {
     renderApp();
     await act(async () => {});
+    const inbox = destination('Inbox');
+    const usage = destination('Usage');
     const archive = api.defer('decide');
     act(() => {
       controller().decide('archive', rowA);
       controller().decide('keep', rowB);
     });
     await act(async () => api.emitCloseRequested(450_000));
+    pressShortcut('Digit4', { metaKey: true });
+    fireEvent.click(usage);
+    expect(inbox).toHaveAttribute('aria-current', 'page');
     const overlay = screen.getByRole('alertdialog', { name: 'Finishing 2 changes…' });
     expect(overlay).toHaveTextContent(
       /Circus quits at \d\d:\d\d:\d\d.* even if work remains\. 1 change not sent by then is dropped and will be back on the next launch\. Changes already being sent finish in the background\./,
@@ -190,6 +337,28 @@ describe('App shell', () => {
     await userEvent.click(undo);
     expect(screen.getByText('Undid archive “fix flaky login”')).toBeInTheDocument();
     expect(screen.queryByText('Archive “fix flaky login”')).toBeNull();
+  });
+
+  it('lets the keyboard activate toast Undo from Overview', async () => {
+    renderApp();
+    await act(async () => {});
+    act(() => {
+      controller().decide('archive', rowA);
+    });
+    const user = userEvent.setup();
+    await user.click(destination('Overview'));
+    const status = screen.getByRole('status', { name: 'Workspace status' });
+    expect(status).toHaveTextContent(/^1 waiting$/);
+    expect(pressShortcut('KeyZ', { key: 'z' }).defaultPrevented).toBe(false);
+    act(() => screen.getByRole('separator').focus());
+    await user.tab();
+    expect(screen.getByRole('region', { name: 'Overview' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByText('Undid archive “fix flaky login”')).toBeVisible();
+    await user.click(destination('Inbox'));
+    expect(within(listbox()).getByRole('option', { name: /fix flaky login/ })).toBeVisible();
   });
 
   it('offers Undo only on the toast of the newest unsent decision', async () => {

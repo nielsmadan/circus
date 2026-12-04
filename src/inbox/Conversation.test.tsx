@@ -1,4 +1,5 @@
 import { cleanup, act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
@@ -7,7 +8,7 @@ import { inboxListContext } from '../shortcuts/contexts';
 import { ShortcutKitProvider } from '@shortcutkit/react';
 import { createFakeApi, deferred, type Deferred, type FakeApi } from '../test/fakeApi';
 import { makeList, makeRow } from '../test/fixtures';
-import { shortcutHarness, type ShortcutHarness } from '../test/shortcuts';
+import { pressShortcut as press, shortcutHarness, type ShortcutHarness } from '../test/shortcuts';
 
 let harness: ShortcutHarness;
 let api: FakeApi;
@@ -72,13 +73,6 @@ const advance = (ms = 50) =>
   act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
   });
-
-function press(code: string) {
-  const target = document.activeElement ?? document.body;
-  act(() => {
-    target.dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true, cancelable: true }));
-  });
-}
 
 const listbox = () => screen.getByRole('listbox', { name: 'Sessions' });
 const option = (n: number) => {
@@ -176,6 +170,17 @@ describe('reading-pane conversation', () => {
     expect(tailCalls()).toEqual([ids(0, 1, 2, 3, 4, 5), ids(6)]);
   });
 
+  it('resets the transcript scroll to the latest messages when a prefetched tail replaces it', async () => {
+    await renderInbox();
+    await advance();
+    await land(0);
+    const scroll = within(conversation()).getByRole('group', { name: 'Transcript' });
+    scroll.scrollTop = -500;
+    press('KeyJ');
+    expect(transcript()).toBe(`tail of ${id(1)}`);
+    expect(scroll.scrollTop).toBe(0);
+  });
+
   it('coalesces held-key selections into one call for the final selection', async () => {
     await renderInbox();
     await advance();
@@ -248,6 +253,35 @@ describe('reading-pane conversation', () => {
 
     expect(within(conversation()).getByText('Conversation unavailable')).toBeVisible();
     expect(detailOf('transcript not found')).toBeInTheDocument();
+  });
+
+  it('keeps diagnostic text keyboard accessible alongside expanded session metadata', async () => {
+    await renderInbox();
+    await advance();
+    const message = 'Transcript read failed.\n'.repeat(30).trimEnd();
+    await act(async () => {
+      held[0]?.reply.reject(circusError('failed', message));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    vi.useRealTimers();
+    const user = userEvent.setup();
+    const diagnostic = within(conversation()).getByRole('group', {
+      name: 'Couldn’t load the conversation',
+    });
+    expect(diagnostic).toHaveAttribute('tabindex', '0');
+    act(() => diagnostic.focus());
+    await user.tab();
+    const summary = within(diagnostic).getByText('Details', { selector: 'summary' });
+    expect(summary).toHaveFocus();
+    expect(press('Enter', { key: 'Enter' }).defaultPrevented).toBe(false);
+    // jsdom leaves the native summary activation to the caller.
+    fireEvent.click(summary);
+    expect(within(diagnostic).getByText(message, { normalizer: (text) => text })).toBeVisible();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Session details' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('group', { name: 'Session metadata' })).toBeVisible();
   });
 
   it('shows a row whose id circus cannot pass on as unavailable, and its neighbours', async () => {

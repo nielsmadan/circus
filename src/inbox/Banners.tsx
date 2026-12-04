@@ -4,6 +4,7 @@ import { KeepFocusButton } from './KeepFocusButton';
 import { PRESENCE_TEXT } from './messages';
 
 export interface BannersProps {
+  readonly visible: boolean;
   readonly decisionsBlocked: string | null;
   readonly list: ListResponse | null;
   readonly installingPresence: boolean;
@@ -32,12 +33,12 @@ function Banner({
       role={tone === 'error' ? 'alert' : 'note'}
       className={`flex items-start gap-2 border-b px-3 py-2 text-sm ${toneClass}`}
     >
-      <div className="flex-1">
+      <div className="min-w-0 flex-1">
         <p>{children}</p>
         {detail !== null && (
           <details className="mt-0.5 text-xs opacity-70">
             <summary className="cursor-default">Details</summary>
-            <p className="whitespace-pre-wrap">{detail}</p>
+            <p className="whitespace-pre-wrap wrap-anywhere">{detail}</p>
           </details>
         )}
       </div>
@@ -49,10 +50,17 @@ function Banner({
 const ACTION_CLASS = 'shrink-0 rounded border px-2 py-0.5 text-xs disabled:opacity-50';
 
 export const Banners = memo(function Banners(props: BannersProps): ReactElement {
-  const { decisionsBlocked, list, installingPresence, onInstallPresence, loadError, onRetry } =
-    props;
+  const {
+    visible,
+    decisionsBlocked,
+    list,
+    installingPresence,
+    onInstallPresence,
+    loadError,
+    onRetry,
+  } = props;
   return (
-    <div>
+    <div hidden={!visible} className="shrink-0">
       {loadError !== null && (
         <Banner
           tone="error"

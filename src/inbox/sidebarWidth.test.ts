@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampWidth, parseWidth, shownWidth, sidebarColumns } from './sidebarWidth';
+import { clampWidth, parseWidth, shownWidth } from './sidebarWidth';
 
 describe('sidebar width', () => {
   it('clamps to the allowed range and rounds', () => {
@@ -9,11 +9,12 @@ describe('sidebar width', () => {
   it('reads a stored width and falls back to the default for missing or garbage values', () => {
     expect(parseWidth('320')).toBe(320);
     expect(parseWidth('4000')).toBe(512);
-    expect([null, '', 'wide', 'NaN'].map(parseWidth)).toEqual([288, 288, 288, 288]);
+    expect([null, '', 'wide', 'NaN'].map(parseWidth)).toEqual([224, 224, 224, 224]);
   });
 
-  it('caps the sidebar column at 40% of the window', () => {
-    expect(sidebarColumns(300)).toBe('min(300px, 40vw) minmax(0, 1fr) minmax(0, 1.1fr)');
-    expect([shownWidth(512, 1000), shownWidth(288, 1000)]).toEqual([400, 288]);
+  it('reserves 740 pixels for the queue and reader at the wide breakpoint', () => {
+    expect([shownWidth(512, 1100), shownWidth(224, 1100), shownWidth(512, 1440)]).toEqual([
+      360, 224, 512,
+    ]);
   });
 });

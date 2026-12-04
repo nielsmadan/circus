@@ -1,4 +1,4 @@
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useCallback, useLayoutEffect, useState } from 'react';
 import { readStored, writeStored } from '../storage';
 import { clampWidth, parseWidth } from './sidebarWidth';
 
@@ -14,13 +14,17 @@ export function useSidebarWidth(): readonly [number, (width: number) => void] {
   return [width, commit];
 }
 
-function subscribeResize(onChange: () => void): () => void {
-  window.addEventListener('resize', onChange);
-  return () => window.removeEventListener('resize', onChange);
-}
-
-const viewportWidth = () => window.innerWidth;
-
-export function useViewportWidth(): number {
-  return useSyncExternalStore(subscribeResize, viewportWidth);
+export function useViewportWidth(beforeResize: (width: number) => void): number {
+  const [width, setWidth] = useState(() => window.innerWidth);
+  useLayoutEffect(() => {
+    const onResize = () => {
+      const next = window.innerWidth;
+      beforeResize(next);
+      setWidth(next);
+    };
+    window.addEventListener('resize', onResize);
+    onResize();
+    return () => window.removeEventListener('resize', onResize);
+  }, [beforeResize]);
+  return width;
 }

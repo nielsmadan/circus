@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
-import { inboxListContext } from '../shortcuts/contexts';
-import { useShortcuts, useRegistry } from '@shortcutkit/react';
+import { isModalOpen } from '../shortcuts/contexts';
+import { useRegistry } from '@shortcutkit/react';
 import type { ToastTone } from './messages';
 import type { InboxController } from './useInbox';
 
@@ -10,15 +10,19 @@ const TONE_CLASS: Readonly<Record<ToastTone, string>> = {
   error: 'border-red-400 bg-red-50 dark:border-red-700 dark:bg-red-950',
 };
 
-export function Toasts({ controller }: { readonly controller: InboxController }): ReactElement {
+export function Toasts({
+  controller,
+  onUndo = controller.undo,
+  undoKey = null,
+}: {
+  readonly controller: InboxController;
+  readonly onUndo?: () => void;
+  readonly undoKey?: string | null;
+}): ReactElement {
   const registry = useRegistry();
-  const undoLabel = useShortcuts(inboxListContext, 'undo').labels[0];
   const undo = () => {
-    const inboxActive = registry
-      .activeBindings()
-      .groups.some((group) => group.contextId === inboxListContext.id);
-    if (inboxActive) registry.dispatch(inboxListContext, 'undo');
-    else controller.undo();
+    if (controller.closing || isModalOpen(registry.getSnapshot())) return;
+    onUndo();
   };
   const newestUnsent = controller.entries.findLast((entry) => entry.state !== 'sending');
   const undoTicket = newestUnsent?.decision.ticket ?? null;
@@ -38,13 +42,12 @@ export function Toasts({ controller }: { readonly controller: InboxController })
           {toast.undo && toast.ticket !== null && toast.ticket === undoTicket && (
             <button
               type="button"
-              tabIndex={-1}
               onMouseDown={(event) => event.preventDefault()}
               onClick={undo}
               className="flex items-center gap-1 font-medium text-blue-600 dark:text-blue-400"
             >
               Undo
-              {undoLabel && <kbd className="font-mono text-xs opacity-70">{undoLabel}</kbd>}
+              {undoKey && <kbd className="font-mono text-xs opacity-70">{undoKey}</kbd>}
             </button>
           )}
           <button

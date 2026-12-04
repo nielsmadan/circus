@@ -89,11 +89,39 @@ const rows = [c, a, d, b];
 
 describe('indexRows', () => {
   it('maps each id to its parsed mtime and a lowercase haystack', () => {
-    const row = makeRow({ id: 'claude-code:x', label: 'Fix Login', git_branch: 'Feat/Search' });
+    const row = makeRow({
+      id: 'claude-code:x',
+      label: 'Fix Login',
+      project_label: 'Tools',
+      project_short: '~/Tools',
+      what_it_is: null,
+      last_prompt: '',
+      git_branch: 'Feat/Search',
+      session_id: 'X',
+      agent: 'Claude',
+    });
     const index = indexRows([row]);
     expect(index.mtimeMs.get('claude-code:x')).toBe(Date.parse(row.mtime));
-    expect(index.haystack.get('claude-code:x')).toContain('fix login');
-    expect(index.haystack.get('claude-code:x')).toContain('feat/search');
+    expect(index.haystack.get('claude-code:x')).toBe(
+      'fix login\ntools\n~/tools\n\nfeat/search\nx\nclaude',
+    );
+  });
+
+  it('uses the last row for duplicate IDs and keeps ID order within a time in both directions', () => {
+    const updated = { ...a, label: 'Update Parser', mtime: '2026-10-14T02:00:00+02:00' };
+    const index = indexRows(Object.freeze([d, a, c, b, updated]));
+    expect(index.mtimeMs.get(a.id)).toBe(Date.parse(c.mtime));
+    expect(index.haystack.get(a.id)).toContain('update parser');
+    expect(index.oldestFirst).toEqual([b.id, a.id, c.id, d.id]);
+    expect(index.newestFirst).toEqual([a.id, c.id, d.id, b.id]);
+  });
+
+  it('uses ID comparison when a timestamp is invalid', () => {
+    const invalid = { ...b, mtime: 'invalid' };
+    const index = indexRows([c, a, invalid]);
+    expect(index.mtimeMs.get(b.id)).toBeNaN();
+    expect(index.oldestFirst).toEqual([a.id, b.id, c.id]);
+    expect(index.newestFirst).toEqual([c.id, a.id, b.id]);
   });
 });
 

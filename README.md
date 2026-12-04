@@ -1,6 +1,10 @@
 # Circus
 
-A macOS desktop app for [ringleader](https://github.com/nielsmadan/ringleader). Circus shows the dormant agent sessions ringleader tracks as an inbox: a session list, a reading pane with the end of the transcript, and one-key decisions (harvest and archive, archive, delete, snooze, keep long-term, keep going) with undo, and Today, Snoozed and Kept splits, from which snoozed sessions wake and kept sessions return to the inbox. A Usage tab (⌘4) shows your agent token usage, subscription limits and credit balances per account. Archive and Harvests tabs exist as placeholders. Everything the app knows about sessions comes from ringleader's versioned JSON mode (`--json` on `rl inbox`, `rl data export` and the guarded `rl session` verbs).
+A macOS desktop app for the dormant agent sessions tracked by ringleader. [ringleader](https://github.com/nielsmadan/ringleader)
+
+Circus opens in the Inbox, with a searchable session queue, a conversation reader and one-key decisions with undo. Filter by Today, Recent, Woke or All, or group sessions by repo, folder, tree or date. Snoozed and Kept have their own destinations. Overview shows counts and next steps, and Usage (⌘4) shows token usage, subscription limits and credit balances. Archive and Harvests are placeholders.
+
+The navigation rail is resizable in wide windows. In compact windows, use the Navigation button to open the drawer. F6 and ⇧F6 move between workspace regions. The reader shows the actions for the current selection and keeps full session metadata under Session details.
 
 Tauri 2, React 19, TypeScript, Rust. Unsigned, no updater; macOS only.
 
@@ -46,6 +50,6 @@ Environment variables: `CIRCUS_RL` (command line, wins over settings), `CIRCUS_E
 
 ## Documentation
 
-- [`docs/architecture.md`](docs/architecture.md) — process model, contract, usage tab, outbox, close gate, shortcuts, security, performance.
-- [`docs/development.md`](docs/development.md) — sandbox world, fake harness, performance procedure, native QA checklist.
+- Process model, contract, workspace, outbox, close gate, shortcuts, security and performance. [Architecture](docs/architecture.md)
+- Sandbox world, fake harness, screenshot replay, performance procedure and native QA checklist. [Development](docs/development.md)
 - [`AGENTS.md`](AGENTS.md) — rules for coding agents working in this repo.

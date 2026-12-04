@@ -1,17 +1,16 @@
 import { memo, type ReactElement } from 'react';
-import { inboxListContext } from '../shortcuts/contexts';
-import { useShortcuts } from '@shortcutkit/react';
 import type { OutboxEntry } from './outbox';
 
 export interface StatusBarProps {
   readonly entries: readonly OutboxEntry[];
   readonly scanning: boolean;
+  readonly undoKey: string | null;
 }
 
 export function statusParts(
   entries: readonly OutboxEntry[],
   scanning: boolean,
-  undoKey: string,
+  undoKey: string | null,
 ): string[] {
   const sending = entries.filter((entry) => entry.state === 'sending');
   const harvesting = sending.filter((entry) => entry.decision.action === 'harvest');
@@ -21,7 +20,7 @@ export function statusParts(
   return [
     harvesting.length > 0 ? `Harvesting ${harvesting.length}… ${labels}` : null,
     otherSending > 0 ? `Sending ${otherSending}…` : null,
-    waiting > 0 ? `${waiting} waiting (${undoKey} to undo)` : null,
+    waiting > 0 ? `${waiting} waiting${undoKey === null ? '' : ` (${undoKey} to undo)`}` : null,
     scanning ? 'Scanning…' : null,
   ].filter((part): part is string => part !== null);
 }
@@ -29,13 +28,13 @@ export function statusParts(
 export const StatusBar = memo(function StatusBar({
   entries,
   scanning,
+  undoKey,
 }: StatusBarProps): ReactElement {
-  const undoKey = useShortcuts(inboxListContext, 'undo').labels[0]?.toLowerCase() ?? 'z';
-  const parts = statusParts(entries, scanning, undoKey);
+  const parts = statusParts(entries, scanning, undoKey?.toLowerCase() ?? null);
   return (
     <footer
       role="status"
-      aria-label="Inbox status"
+      aria-label="Workspace status"
       className="flex h-7 shrink-0 items-center gap-4 border-t border-neutral-200 px-3 text-xs opacity-80 dark:border-neutral-800"
     >
       {parts.map((part) => (

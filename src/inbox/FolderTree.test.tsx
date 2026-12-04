@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { FolderTree, isOpen } from './FolderTree';
@@ -91,11 +92,24 @@ describe('FolderTree', () => {
     expect(onScope).toHaveBeenLastCalledWith(null);
   });
 
-  it('keeps focus where it was when clicked', () => {
-    render(<Harness onScope={vi.fn()} />);
+  it('keeps pointer focus and lets the folder toggle receive Tab and Enter', async () => {
+    render(
+      <>
+        <button type="button">Before folders</button>
+        <Harness onScope={vi.fn()} />
+      </>,
+    );
+    const user = userEvent.setup();
+    await user.tab();
+    const before = screen.getByRole('button', { name: 'Before folders' });
     const toggleButton = screen.getByRole('button', { name: 'Collapse ~' });
-    expect(fireEvent.mouseDown(toggleButton)).toBe(false);
-    expect(toggleButton).toHaveAttribute('tabindex', '-1');
+    await user.click(toggleButton);
+    expect(before).toHaveFocus();
+    expect(toggleButton).toHaveAttribute('aria-expanded', 'false');
+    await user.tab();
+    expect(toggleButton).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(toggleButton).toHaveAttribute('aria-expanded', 'true');
   });
 });
 

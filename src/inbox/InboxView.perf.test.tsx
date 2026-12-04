@@ -5,7 +5,7 @@ import { syntheticRows } from '../dev/synthetic';
 import { ShortcutKitProvider } from '@shortcutkit/react';
 import { createFakeApi } from '../test/fakeApi';
 import { makeList } from '../test/fixtures';
-import { shortcutHarness, type ShortcutHarness } from '../test/shortcuts';
+import { pressShortcut as press, shortcutHarness, type ShortcutHarness } from '../test/shortcuts';
 import { RowRenderProbe } from './SessionList';
 
 let harness: ShortcutHarness;
@@ -17,14 +17,6 @@ beforeEach(async () => {
 const settle = async () => {
   for (let i = 0; i < 5; i += 1) await act(async () => {});
 };
-
-function press(code: string, init: KeyboardEventInit = {}) {
-  act(() => {
-    document.body.dispatchEvent(
-      new KeyboardEvent('keydown', { code, bubbles: true, cancelable: true, ...init }),
-    );
-  });
-}
 
 const selectedIds = () =>
   within(screen.getByRole('listbox', { name: 'Sessions' }))
@@ -41,6 +33,7 @@ async function renderAll(renders: string[]) {
     </RowRenderProbe.Provider>,
   );
   await settle();
+  act(() => screen.getByRole('listbox', { name: 'Sessions' }).focus());
   press('Tab');
   press('Tab');
   await settle();
@@ -50,15 +43,19 @@ describe('InboxView re-render budget', () => {
   it('re-renders at most 3 rows for one j while several rows are selected', async () => {
     const renders: string[] = [];
     await renderAll(renders);
+    const list = screen.getByRole('listbox', { name: 'Sessions' });
+    const options = within(list).getAllByRole('option');
+    const firstFour = options.slice(0, 4).map((option) => option.dataset.rowId);
     press('KeyJ', { shiftKey: true });
     press('KeyJ', { shiftKey: true });
     press('KeyJ', { shiftKey: true });
-    expect(selectedIds()).toHaveLength(4);
+    expect(selectedIds()).toEqual(firstFour);
 
     renders.length = 0;
     press('KeyJ');
 
-    expect(selectedIds()).toHaveLength(4);
+    expect(list.getAttribute('aria-activedescendant')).toBe(options[4]?.id);
+    expect(selectedIds()).toEqual(firstFour);
     expect(renders.length).toBeLessThanOrEqual(3);
   });
 
@@ -73,10 +70,11 @@ describe('InboxView re-render budget', () => {
       </RowRenderProbe.Provider>,
     );
     await settle();
+    act(() => screen.getByRole('listbox', { name: 'Sessions' }).focus());
     press('Tab');
     press('Tab');
     await settle();
-    expect(screen.getByRole('tab', { name: /^All/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('combobox', { name: 'Time filter' })).toHaveValue('all');
     const options = within(screen.getByRole('listbox', { name: 'Sessions' })).getAllByRole(
       'option',
     );

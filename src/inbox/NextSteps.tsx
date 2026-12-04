@@ -1,8 +1,7 @@
-import { memo, type ReactElement } from 'react';
+import { memo, useId, type ReactElement } from 'react';
 import type { Home, ListResponse, NextStep, SessionRow } from '../api/types';
 import { spanText } from './age';
-import type { ProjectCount } from './derive';
-import { KeepFocusButton } from './KeepFocusButton';
+import type { ProjectCount, Split } from './derive';
 import { plural, unknownValue } from './messages';
 
 interface StepView {
@@ -12,6 +11,7 @@ interface StepView {
 
 export interface StepContext {
   readonly home: Home;
+  readonly queueCounts: Readonly<Record<Split, number>>;
   readonly roundup: ListResponse['roundup'];
   readonly recentDays: number;
   readonly now: string;
@@ -20,6 +20,7 @@ export interface StepContext {
 }
 
 function stepView(step: NextStep, context: StepContext): StepView | null {
+  const { queueCounts } = context;
   switch (step.kind) {
     case 'roundup':
       return {
@@ -30,12 +31,16 @@ function stepView(step: NextStep, context: StepContext): StepView | null {
         buttonLabel: null,
       };
     case 'woke':
-      return { text: `${plural(step.count, 'snoozed session')} woke up`, buttonLabel: 'Review' };
+      return queueCounts.woke === 0
+        ? null
+        : { text: `${plural(queueCounts.woke, 'snoozed session')} woke up`, buttonLabel: 'Review' };
     case 'recent':
-      return {
-        text: `${plural(step.count, 'session')} from the last ${context.recentDays} days`,
-        buttonLabel: 'Triage',
-      };
+      return queueCounts.recent === 0
+        ? null
+        : {
+            text: `${plural(queueCounts.recent, 'session')} from the last ${context.recentDays} days`,
+            buttonLabel: 'Triage',
+          };
     case 'publish':
       return { text: `${plural(step.count, 'harvest')} to publish`, buttonLabel: 'Open Harvests' };
     case 'project': {
@@ -43,14 +48,14 @@ function stepView(step: NextStep, context: StepContext): StepView | null {
       if (project === null) return null;
       const oldest = spanText(project.oldestMtime, context.now);
       return {
-        text: `${project.label}: ${project.pending} waiting, oldest ${oldest}`,
+        text: `${project.label} · ${project.pending} waiting · Oldest ${oldest}`,
         buttonLabel: 'Triage',
       };
     }
     case 'resume': {
       const row = context.rowFor(step.id);
       return row === null
-        ? { text: 'Nothing waiting', buttonLabel: null }
+        ? { text: 'Suggested session is unavailable', buttonLabel: null }
         : {
             text: `Pick up “${row.label}” (${row.agent}, ${row.age_human})`,
             buttonLabel: 'Resume',
@@ -59,21 +64,6 @@ function stepView(step: NextStep, context: StepContext): StepView | null {
     default:
       return unknownValue(step);
   }
-}
-
-function countsText(home: Home): string {
-  const { counts } = home;
-  const secondary: readonly [string, number][] = [
-    ['live', counts.live],
-    ['unclassified', counts.unclassified],
-    ['blocked', counts.blocked],
-    ['stale', counts.stale],
-    ['kept', counts.kept],
-  ];
-  return [
-    `${counts.triage_total} waiting`,
-    ...secondary.filter(([, n]) => n > 0).map(([name, n]) => `${n} ${name}`),
-  ].join(' · ');
 }
 
 export interface NextStepsProps {
@@ -85,39 +75,54 @@ export const NextSteps = memo(function NextSteps({
   context,
   onStep,
 }: NextStepsProps): ReactElement {
-  const shown = context.home.next_steps.flatMap((step) => {
+  const headingId = useId();
+  const { home, queueCounts } = context;
+  const caughtUp = queueCounts.all === 0 && home.pending_harvests === 0;
+  const shown = home.next_steps.flatMap((step) => {
     const view = stepView(step, context);
     return view === null ? [] : [{ step, view }];
   });
   return (
-    <section
-      aria-label="Next steps"
-      className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-neutral-200 px-3 py-1.5 text-sm dark:border-neutral-800"
-    >
+    <section aria-labelledby={headingId} className="space-y-2.5">
+      <h2 id={headingId} className="text-sm font-semibold">
+        Next steps
+      </h2>
       {shown.length === 0 ? (
-        <span className="font-medium">All caught up</span>
+        <p className="text-sm text-[#56685f] dark:text-[#aebfb5]">
+          {caughtUp ? 'All caught up' : 'No next steps available'}
+        </p>
       ) : (
-        <ol className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
-          {shown.map(({ step, view }, position) => (
-            <li
-              key={`${step.kind}:${step.project_key ?? step.id ?? ''}`}
-              className={`flex items-center gap-1.5 ${position === 0 ? 'font-medium' : 'opacity-80'}`}
-            >
-              {position === 0 && <span className="opacity-60">Next:</span>}
-              <span>{view.text}</span>
-              {view.buttonLabel !== null && (
-                <KeepFocusButton
-                  onClick={() => onStep(step)}
-                  className="rounded border border-neutral-300 px-1.5 text-xs font-normal hover:bg-neutral-500/10 dark:border-neutral-700"
-                >
-                  {view.buttonLabel}
-                </KeepFocusButton>
-              )}
-            </li>
-          ))}
+        <ol className="divide-y divide-[#d6dfd8] border-y border-[#d6dfd8] text-sm dark:divide-[#2e3936] dark:border-[#2e3936]">
+          {shown.map(({ step, view }, position) => {
+            const descriptionId = `${headingId}-${position}`;
+            return (
+              <li
+                key={`${step.kind}:${step.project_key ?? step.id ?? ''}`}
+                className="flex min-h-14 items-center justify-between gap-4 py-2"
+              >
+                <span id={descriptionId} className="min-w-0 wrap-anywhere">
+                  {view.text}
+                </span>
+                {view.buttonLabel !== null && (
+                  <button
+                    type="button"
+                    aria-describedby={descriptionId}
+                    onClick={() => onStep(step)}
+                    onKeyDown={(event) => {
+                      if (event.repeat && (event.key === 'Enter' || event.key === ' ')) {
+                        event.preventDefault();
+                      }
+                    }}
+                    className="shrink-0 rounded border border-[#c6d1c9] px-3 py-1.5 font-medium text-[#355647] hover:bg-[#dce9df] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#63846f] dark:border-[#455650] dark:text-[#bbd3c4] dark:hover:bg-[#293e35] dark:focus-visible:outline-[#9bbca7]"
+                  >
+                    {view.buttonLabel}
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ol>
       )}
-      <span className="ml-auto text-xs tabular-nums opacity-60">{countsText(context.home)}</span>
     </section>
   );
 });

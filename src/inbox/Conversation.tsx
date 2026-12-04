@@ -39,11 +39,16 @@ function Problem({
   readonly detail: string;
 }): ReactElement {
   return (
-    <div className="text-sm">
+    <div
+      role="group"
+      aria-label={text}
+      tabIndex={0}
+      className="min-h-0 max-h-32 overflow-y-auto overscroll-contain text-sm"
+    >
       <p>{text}</p>
       <details className="text-xs opacity-70">
         <summary className="cursor-default">Details</summary>
-        <p className="whitespace-pre-wrap">{detail}</p>
+        <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{detail}</p>
       </details>
     </div>
   );
@@ -54,10 +59,11 @@ function Transcript({ item }: { readonly item: TailItem }): ReactElement {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     const element = scrollRef.current;
-    if (element !== null) element.scrollTop = element.scrollHeight;
+    // The reversed scroll container has its origin at the latest message.
+    if (element !== null) element.scrollTop = 0;
   }, [item]);
   return (
-    <div className="flex min-h-0 flex-col gap-2">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
       {item.truncated && (
         <p className="text-xs opacity-70">
           Showing the last {item.max_chars.toLocaleString('en-US')} characters — older messages
@@ -67,17 +73,22 @@ function Transcript({ item }: { readonly item: TailItem }): ReactElement {
       <div
         ref={scrollRef}
         data-testid="conversation-scroll"
-        className="max-h-[32rem] min-h-0 overflow-y-auto rounded border border-neutral-200 p-2 dark:border-neutral-800"
+        role="group"
+        aria-label="Transcript"
+        tabIndex={0}
+        className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto overscroll-contain rounded-sm pr-3 pb-2 [overflow-anchor:none]"
       >
-        {chunks.map((chunk, at) => (
-          <pre
-            key={at}
-            className="font-mono text-xs leading-relaxed whitespace-pre-wrap break-words"
-            style={at === chunks.length - 1 ? undefined : CHUNK_STYLE}
-          >
-            {chunk}
-          </pre>
-        ))}
+        <div className="mb-auto shrink-0">
+          {chunks.map((chunk, at) => (
+            <pre
+              key={at}
+              className="font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
+              style={at === chunks.length - 1 ? undefined : CHUNK_STYLE}
+            >
+              {chunk}
+            </pre>
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -113,8 +124,11 @@ function ConversationBody({ row, item, error }: ConversationProps): ReactElement
 export const Conversation = memo(
   function Conversation(props: ConversationProps): ReactElement {
     return (
-      <section aria-label="Conversation" className="flex min-h-0 flex-col gap-2">
-        <p className="text-sm font-semibold opacity-70">Conversation</p>
+      <section
+        aria-label="Conversation"
+        className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 border-t border-[#d6dfd8] pt-3 dark:border-[#2e3936]"
+      >
+        <p className="text-xs font-semibold text-[#56685f] dark:text-[#aebfb5]">Conversation</p>
         <ConversationBody {...props} />
       </section>
     );
