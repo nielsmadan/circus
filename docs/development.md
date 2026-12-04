@@ -2,9 +2,9 @@
 
 ## Setup
 
-`just setup` installs dependencies (`pnpm install --frozen-lockfile`), the lefthook git hooks, and runs `just doctor`. The doctor checks Node 24, pnpm, cargo, rustup components, lefthook, just, the installed core, DOM and React source entries in `node_modules/@shortcutkit`, git hooks, `jq` and `gh` (warnings), the pinned ringleader version and the golden documents (warning only).
+`just setup` installs dependencies (`pnpm install --frozen-lockfile`), the lefthook git hooks, and runs `just doctor`. The doctor checks Node 24, pnpm, cargo, rustup components, lefthook, just, the installed core, DOM and React source entries in `node_modules/@shortcutkit`, git hooks, `uv`, `jq`, `gh` and `curtains` (warnings), the pinned ringleader version and the golden documents (warning only).
 
-`just check` is the gate: prettier, eslint, tsc, vitest, vite build, `cargo fmt --check`, clippy `-D warnings`, cargo test, and `just test-scripts` (sandbox environment and screenshot capture tests). CI runs the same recipe.
+`just check` is the gate: prettier, eslint, tsc, vitest, vite build, `cargo fmt --check`, clippy `-D warnings`, cargo test, `just test-scripts` (sandbox environment and screenshot capture tests), and `manifest-check` (`ringleader.json` agrees with the pin in `scripts/pins.json`). CI runs the same recipe.
 
 ShortcutKit is installed directly from GitHub using Git subdirectory dependencies in `package.json`, all pinned to the same full commit. `pnpm-lock.yaml` records the revision and archive integrity for local and CI installs. The pinned revision ships TypeScript sources without built `dist/` files, so `vite.config.ts` aliases and `tsconfig.json` paths target each installed `src/index.ts`. TypeScript also includes core’s ambient timer declarations from `src/globals.d.ts`. Vite compiles the packages as part of Circus and deduplicates the shared runtimes. Both doctor commands verify the source entries. To upgrade, change all three Git pins together, regenerate the lockfile with `pnpm install`, and run `just check`.
 
@@ -102,8 +102,6 @@ Measure in the fake harness (dev-only marks from `src/inbox/perfMarks.ts`, absen
 
 Budget tests: `pnpm test` runs every `*.perf.test.ts*` (derive chain, `indexRows`, `parseSnooze`, one `j` keypress re-render count) in a second vitest pass with `--no-file-parallelism`, after the rest of the suite, so sibling test workers do not compete for the CPU they measure. Ringleader's budgets are in its `tests/test_contract_perf.py` (`uv run python -m pytest tests/test_contract_perf.py` there). The thresholds are requirements: when a change fails one, fix the code rather than the number. A wall-clock budget sits at about twice the slowest median CI has recorded for unchanged code.
 
-Next lever: if cold `rl` spawns (about 100–300 ms per call) still feel slow, the next step is a persistent sidecar speaking the same documents over stdin/stdout. It is deliberately not built.
-
 ## Changing the contract
 
 1. Change ringleader's `docs/tech/json-contract.md`, implementation and golden documents (`tests/golden/contract-*.json`) there.
@@ -111,8 +109,6 @@ Next lever: if cold `rl` spawns (about 100–300 ms per call) still feel slow, t
 3. Run `just sync-golden` here; update `src/api/types.ts`, the Rust `Envelope` and fixtures if the version or shapes changed.
 4. Run `just check` and `just test-smoke`. `just golden-check` fails when the copies drift. Until the next ringleader release, the five `contract-usage-*.json` goldens come from an unreleased ringleader (0.3.0.dev0), so `just golden-check` and `just test-smoke` fail against the pinned release; run the smoke test against the staged checkout with `CIRCUS_RINGLEADER_DIR`.
 5. Once ringleader tags the release, `just update-ringleader` (or `just update-ringleader <version>`), which pins it in `scripts/pins.json`, copies it into `ringleader.json` and runs `just sync-golden`. Raise `minimum` in `ringleader.json` if circus now depends on the change, then rerun `just golden-check` without the override. `just check-ringleader` reports whether a newer release is out.
-
-Next lever: if updating `src/api/types.ts` by hand starts to cost real time (a larger contract, or a third consumer), ringleader would ship a JSON Schema per document beside `contract-golden.tar.gz`, circus would generate its types from it, and both sides would validate their goldens against it. The goldens stay either way, since they also catch value drift a schema allows. It is deliberately not built.
 
 ## User-run native QA
 

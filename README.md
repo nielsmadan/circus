@@ -2,7 +2,7 @@
 
 A macOS desktop app for the dormant agent sessions tracked by ringleader. [ringleader](https://github.com/nielsmadan/ringleader)
 
-Circus opens in the Inbox, with a searchable session queue, a conversation reader and one-key decisions with undo. Filter by Today, Recent, Woke or All, or group sessions by repo, folder, tree or date. Snoozed and Kept have their own destinations. Overview shows counts and next steps, and Usage (⌘4) shows token usage, subscription limits and credit balances. Archive and Harvests are placeholders.
+Circus opens in the Inbox, with a searchable session queue, a conversation reader and one-key decisions with undo. Filter by Today, Recent, Woke or All, or group sessions by repo, folder, tree or date. Snoozed and Kept have their own destinations and need ringleader 0.3.0 or later. Overview shows counts and next steps, and Usage (⌘4) shows token usage, subscription limits and credit balances. Archive and Harvests are placeholders.
 
 The navigation rail is resizable in wide windows. In compact windows, use the Navigation button to open the drawer. F6 and ⇧F6 move between workspace regions. The reader shows the actions for the current selection and keeps full session metadata under Session details.
 
@@ -50,6 +50,7 @@ Environment variables: `CIRCUS_RL` (command line, wins over settings), `CIRCUS_E
 
 ## Documentation
 
-- Process model, contract, workspace, outbox, close gate, shortcuts, security and performance. [Architecture](docs/architecture.md)
+- Which doc to read, the decision records and where open work is tracked. [Docs overview](docs/overview.md)
+- Process model, contract handling, workspace, outbox, close gate, state, shortcuts, security and performance. [Architecture](docs/architecture.md)
 - Sandbox world, fake harness, screenshot replay, performance procedure and native QA checklist. [Development](docs/development.md)
-- [`AGENTS.md`](AGENTS.md) — rules for coding agents working in this repo.
+- Rules for coding agents, generated into the untracked `AGENTS.md`. [Agent instructions](loadout/instructions/main.md)
