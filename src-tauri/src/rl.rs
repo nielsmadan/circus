@@ -231,15 +231,17 @@ fn rejects_json_flag(line: &str) -> bool {
         .is_some_and(|(_, rest)| rest.split_whitespace().any(|arg| arg == "--json"))
 }
 
-// usage::rejects_its_arguments is the one place the shared classifier knows a feature's commands
-fn is_too_old(output: &ProcessOutput) -> bool {
-    output.exit_code == Some(2)
+// the usage:: hooks are the only places the shared classifier knows a feature's commands
+fn is_too_old(output: &ProcessOutput, kind: &str) -> bool {
+    let rejected = output.exit_code == Some(2)
         && output.stdout.is_empty()
         && output.stderr.lines().any(|line| {
             rejects_json_flag(line)
                 || names_a_contract_command(line)
                 || usage::rejects_its_arguments(line)
-        })
+        });
+    rejected
+        || (output.exit_code == Some(0) && usage::predates_usage_contract(kind, &output.stdout))
 }
 
 pub(crate) fn non_empty_tail(stderr: &str) -> Option<String> {
@@ -278,7 +280,7 @@ pub fn parse_document(output: ProcessOutput, kind: &str) -> Result<Vec<u8>, Circ
             ));
         }
     }
-    if is_too_old(&output) {
+    if is_too_old(&output, kind) {
         return Err(CircusError::new(ErrorKind::RlTooOld, RL_TOO_OLD));
     }
     match output.exit_code {

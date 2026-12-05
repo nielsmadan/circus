@@ -22,7 +22,12 @@ const failure = (message: string, stderr_tail: string | null = null) => ({
   stderr_tail,
 });
 const MISSING = status({ state: 'missing', installed: null });
-const OUTDATED = status({ state: 'outdated', installed: '0.2.0', latest: '0.3.0' });
+const OUTDATED = status({
+  state: 'outdated',
+  installed: '0.2.0',
+  latest: '0.3.0',
+  latest_supports_usage: true,
+});
 
 beforeEach(async () => {
   harness = await shortcutHarness();
@@ -69,6 +74,12 @@ describe('usageUpdate', () => {
       error: null,
       onUpdate,
     });
+  });
+
+  it('offers no Usage update when the release it would install cannot show Usage', () => {
+    expect(
+      usageUpdate({ ...OUTDATED, latest_supports_usage: false }, null, null, onUpdate),
+    ).toBeNull();
   });
 
   it('marks it busy while installing, disabled without an installer, and carries its failure', () => {

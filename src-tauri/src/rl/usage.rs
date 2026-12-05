@@ -1,4 +1,7 @@
+use std::collections::HashMap;
 use std::time::Duration;
+
+use serde::de::IgnoredAny;
 
 use super::{RlClient, strings, valid_slug};
 use crate::contract::{
@@ -18,6 +21,7 @@ const USAGE_MAX_DAYS: u32 = 30;
 const ACCOUNT_ID_MAX_CHARS: usize = 64;
 const PROVIDER_MAX_CHARS: usize = 32;
 const LABEL_MAX_CHARS: usize = 64;
+const USAGE_LOCAL_KIND: &str = "usage_local";
 const USAGE_COMMANDS: &[&str] = &[
     "usage",
     "local",
@@ -190,6 +194,13 @@ fn names_a_usage_word(arg: &str) -> bool {
     USAGE_COMMANDS.contains(&arg) || arg == "--json" || arg.starts_with("--account=")
 }
 
+// before the usage contract, `usage local --json` printed a bare object with no kind
+pub(super) fn predates_usage_contract(kind: &str, stdout: &[u8]) -> bool {
+    kind == USAGE_LOCAL_KIND
+        && serde_json::from_slice::<HashMap<String, IgnoredAny>>(stdout)
+            .is_ok_and(|object| !object.contains_key("kind"))
+}
+
 pub(super) fn rejects_its_arguments(line: &str) -> bool {
     let Some((prog, error)) = line.split_once(": error: ") else {
         return false;
@@ -205,7 +216,11 @@ pub(super) fn rejects_its_arguments(line: &str) -> bool {
 
 impl<R: ProcessRunner> RlClient<R> {
     pub fn usage_local(&self, req: &UsageLocalRequest) -> Result<Vec<u8>, CircusError> {
-        self.call(usage_local_args(req)?, USAGE_LOCAL_TIMEOUT, "usage_local")
+        self.call(
+            usage_local_args(req)?,
+            USAGE_LOCAL_TIMEOUT,
+            USAGE_LOCAL_KIND,
+        )
     }
 
     pub fn usage_subscription(
@@ -734,6 +749,34 @@ mod tests {
                 parse_document(output(b"", 2, &stderr), "usage_local").expect_err("too old");
             assert_eq!(error.kind, ErrorKind::RlTooOld, "{stderr:?}");
         }
+    }
+
+    #[test]
+    fn a_local_report_without_a_kind_comes_from_an_rl_that_is_too_old() {
+        let legacy = br#"{"since": "2026-11-23", "until": null, "sources": ["claude"], "total_tokens": 0, "total_cost": null, "cost_partial": false, "by": "project", "per_day": {}, "rows": []}"#;
+        let rl = client(FakeRunner::returning(legacy));
+        let error = rl
+            .usage_local(&local_req(Some("2026-11-23"), UsageGrouping::Project))
+            .expect_err("legacy document");
+        assert_eq!(error.kind, ErrorKind::RlTooOld);
+    }
+
+    #[test]
+    fn an_object_without_a_kind_from_another_command_is_bad_output() {
+        for kind in ["list", "subscription", "usage_accounts"] {
+            let error =
+                parse_document(output(br#"{"rows": []}"#, 0, ""), kind).expect_err("no kind");
+            assert_eq!(error.kind, ErrorKind::BadOutput, "{kind}");
+            assert_eq!(error.message, format!("no {kind} response came back"));
+        }
+    }
+
+    #[test]
+    fn a_failed_local_report_without_a_kind_keeps_its_exit_code() {
+        let error = parse_document(output(br#"{"rows": []}"#, 1, "boom"), USAGE_LOCAL_KIND)
+            .expect_err("failed");
+        assert_eq!(error.kind, ErrorKind::Failed);
+        assert_eq!(error.message, "it exited with code 1");
     }
 
     #[test]

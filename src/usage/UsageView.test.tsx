@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 async function renderVisible(update: UsageUpdate | null = null) {
-  const view = render(<UsageView api={api} visible supportRecheckKey="0.3.0" update={update} />);
+  const view = render(<UsageView api={api} visible installedVersion="0.5.0" update={update} />);
   await settle();
   return view;
 }
@@ -33,19 +33,19 @@ const choose = (group: string, label: string) =>
 describe('UsageView', () => {
   it('fetches nothing until it is first visible, then loads the last 7 days by project', async () => {
     const view = render(
-      <UsageView api={api} visible={false} supportRecheckKey="0.3.0" update={null} />,
+      <UsageView api={api} visible={false} installedVersion="0.5.0" update={null} />,
     );
     await settle();
     expect(api.count('usageSupported')).toBe(0);
     expect(api.count('usageLocal')).toBe(0);
 
-    view.rerender(<UsageView api={api} visible supportRecheckKey="0.3.0" update={null} />);
+    view.rerender(<UsageView api={api} visible installedVersion="0.5.0" update={null} />);
     await settle();
     expect(api.count('usageSupported')).toBe(1);
     expect(api.argsOf('usageLocal')).toEqual([[{ since: '2026-11-22', by: 'project' }]]);
 
-    view.rerender(<UsageView api={api} visible={false} supportRecheckKey="0.3.0" update={null} />);
-    view.rerender(<UsageView api={api} visible supportRecheckKey="0.3.0" update={null} />);
+    view.rerender(<UsageView api={api} visible={false} installedVersion="0.5.0" update={null} />);
+    view.rerender(<UsageView api={api} visible installedVersion="0.5.0" update={null} />);
     await settle();
     expect(api.count('usageSupported')).toBe(1);
     expect(api.count('usageLocal')).toBe(1);
@@ -78,7 +78,7 @@ describe('UsageView', () => {
       <UsageView
         api={api}
         visible
-        supportRecheckKey="0.3.0"
+        installedVersion="0.5.0"
         update={{
           updating: false,
           disabled: false,
@@ -103,7 +103,7 @@ describe('UsageView', () => {
     api.setDefault('usageSupported', () => Promise.resolve(false));
     const view = await renderVisible(null);
     api.setDefault('usageSupported', () => Promise.resolve(true));
-    view.rerender(<UsageView api={api} visible supportRecheckKey="0.4.0" update={null} />);
+    view.rerender(<UsageView api={api} visible installedVersion="0.5.1" update={null} />);
     await settle();
     expect(api.count('usageSupported')).toBe(2);
     expect(screen.getByRole('tab', { name: 'Local' })).toHaveAttribute('aria-selected', 'true');
@@ -238,7 +238,7 @@ describe('UsageView', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     vi.setSystemTime(new Date(Date.UTC(2026, 10, 28, 12)));
     api.defer('usageLocal');
-    render(<UsageView api={api} visible supportRecheckKey="0.3.0" update={null} />);
+    render(<UsageView api={api} visible installedVersion="0.5.0" update={null} />);
     await settle();
     expect(screen.getByRole('status')).toHaveTextContent('Loading usage…');
     act(() => vi.advanceTimersByTime(4000));
@@ -342,7 +342,7 @@ describe('UsageView', () => {
     expect(screen.getByRole('rowheader', { name: 'alpha' })).toBeInTheDocument();
   });
 
-  it('says a timeout took too long and an old companion needs an update', async () => {
+  it('says a timeout took too long', async () => {
     api.fail('usageLocal', {
       kind: 'timeout',
       message: 'slow',
@@ -353,19 +353,53 @@ describe('UsageView', () => {
     expect(
       within(screen.getByRole('alert')).getByText('Counting usage took too long'),
     ).toBeInTheDocument();
+  });
+
+  it('asks for an update when the Local report finds the companion too old', async () => {
     api.fail('usageLocal', {
       kind: 'rl_too_old',
       message: 'old',
       exit_code: null,
       stderr_tail: null,
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await renderVisible({ updating: false, disabled: false, error: null, onUpdate: vi.fn() });
+    expect(screen.getByRole('heading', { name: 'Usage needs an update' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update' })).toBeEnabled();
+  });
+
+  it('loads the sections again after the companion changes', async () => {
+    api.fail('usageLocal', {
+      kind: 'rl_too_old',
+      message: 'old',
+      exit_code: null,
+      stderr_tail: null,
+    });
+    const view = await renderVisible();
+    view.rerender(<UsageView api={api} visible installedVersion="0.5.1" update={null} />);
     await settle();
-    expect(
-      within(screen.getByRole('alert')).getByText(
-        'Usage needs an update to Circus’s companion tools.',
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'alpha' })).toBeInTheDocument();
+    expect(api.count('usageLocal')).toBe(2);
+  });
+
+  it('asks for an update when the account list finds the companion too old', async () => {
+    window.localStorage.setItem('circus.usage.section', 'Subscription');
+    api.fail('usageAccounts', {
+      kind: 'rl_too_old',
+      message: 'old',
+      exit_code: null,
+      stderr_tail: null,
+    });
+    await renderVisible();
+    expect(screen.getByRole('heading', { name: 'Usage needs an update' })).toBeInTheDocument();
+  });
+
+  it('asks for an update when an account report finds the companion too old', async () => {
+    window.localStorage.setItem('circus.usage.section', 'Subscription');
+    api.setDefault('usageSubscription', () =>
+      Promise.reject({ kind: 'rl_too_old', message: 'old', exit_code: null, stderr_tail: null }),
+    );
+    await renderVisible();
+    expect(screen.getByRole('heading', { name: 'Usage needs an update' })).toBeInTheDocument();
   });
 
   it('disables Refresh while a refresh is running', async () => {

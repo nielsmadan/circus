@@ -44,7 +44,7 @@ pub fn manifest() -> &'static Manifest {
     MANIFEST.get_or_init(|| serde_json::from_str(MANIFEST_JSON).expect("ringleader.json is valid"))
 }
 
-pub const USAGE_MINIMUM: &str = "0.3.0.dev0";
+pub const USAGE_MINIMUM: &str = "0.5.0.dev0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Version {
@@ -333,6 +333,7 @@ pub fn status(
         installed: installed.map(|version| version.to_string()),
         minimum: manifest.minimum.clone(),
         latest: manifest.latest.clone(),
+        latest_supports_usage: usage_supported(Some(latest)),
         uv_available: uv.is_some(),
         can_install: policy == InstallPolicy::Allowed,
     }
@@ -783,12 +784,14 @@ mod tests {
     }
 
     #[test]
-    fn usage_needs_the_dev_release_of_0_3_0_or_later() {
+    fn usage_needs_the_dev_release_of_0_5_0_or_later() {
         assert!(!usage_supported(None));
         assert!(!usage_supported(parse_version("rl 0.2.0")));
-        assert!(!usage_supported(parse_version("rl 0.2.99")));
-        assert!(usage_supported(parse_version("rl 0.3.0.dev0")));
-        assert!(usage_supported(parse_version("rl 0.3.0")));
+        assert!(!usage_supported(parse_version("rl 0.3.0")));
+        assert!(!usage_supported(parse_version("rl 0.4.0")));
+        assert!(!usage_supported(parse_version("rl 0.4.99")));
+        assert!(usage_supported(parse_version("rl 0.5.0.dev0")));
+        assert!(usage_supported(parse_version("rl 0.5.0")));
         assert!(usage_supported(parse_version("rl 1.0.0")));
     }
 
@@ -853,6 +856,19 @@ mod tests {
         assert!(shown.uv_available);
         assert_eq!(shown.installed.as_deref(), Some("0.2.0"));
         assert_eq!(shown.state, InstallState::Outdated);
+    }
+
+    #[test]
+    fn status_says_whether_the_pinned_release_can_show_usage() {
+        let with_latest = |latest: &str| Manifest {
+            latest: latest.to_string(),
+            ..pinned(HASH)
+        };
+        let shown = |latest: &str| {
+            status(None, None, InstallPolicy::Allowed, &with_latest(latest)).latest_supports_usage
+        };
+        assert!(!shown("0.4.0"));
+        assert!(shown("0.5.0"));
     }
 
     #[test]

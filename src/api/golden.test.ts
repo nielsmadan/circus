@@ -72,23 +72,23 @@ function keysOf(value: object): string[] {
   return Object.keys(value).sort();
 }
 
-// remove each key once the pinned release's goldens carry it
-const UNRELEASED_LIST_KEYS: ReadonlySet<string> = new Set(['kept', 'snoozed']);
-
 describe('golden documents', () => {
   it('pins the list document and every session row', () => {
     expect(listGolden.kind).toBe('list');
     expect(listGolden.version).toBe(1);
-    expect(keysOf(listGolden)).toEqual(
-      LIST_RESPONSE_KEYS.filter((key) => !UNRELEASED_LIST_KEYS.has(key)),
-    );
+    expect(keysOf(listGolden)).toEqual(LIST_RESPONSE_KEYS);
     expect(keysOf(listGolden.presence)).toEqual(['code', 'problem', 'state']);
     expect(keysOf(listGolden.roundup)).toEqual(['age_human', 'last_at', 'stale', 'stale_hours']);
     expect(listGolden.scan).toBeNull();
+    const rows = [
+      ...listGolden.sessions,
+      ...(listGolden.kept ?? []),
+      ...(listGolden.snoozed ?? []),
+    ];
     expect(listGolden.sessions.length).toBeGreaterThanOrEqual(1);
-    listGolden.sessions.forEach((session) => {
-      expect(keysOf(session)).toEqual([...SESSION_ROW_KEYS]);
-    });
+    expect(listGolden.kept?.length).toBeGreaterThanOrEqual(1);
+    expect(listGolden.snoozed?.length).toBeGreaterThanOrEqual(1);
+    rows.forEach((row) => expect(keysOf(row)).toEqual([...SESSION_ROW_KEYS]));
   });
 
   it('pins the home block, its rows and the agents', () => {

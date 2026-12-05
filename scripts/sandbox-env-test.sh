@@ -7,7 +7,7 @@ trap 'rm -rf "$T"' EXIT
 
 mkdir -p "$T/bin" "$T/work" "$T/empty"
 for d in rl norl "it's"; do mkdir -p "$T/$d/venv/bin"; done
-printf '#!/bin/sh\n[ -z "${FAKE_RL_VERSION:-}" ] || echo "rl $FAKE_RL_VERSION"\nexit 0\n' > "$T/rl/venv/bin/rl"
+printf '#!/bin/sh\nexit 0\n' > "$T/rl/venv/bin/rl"
 printf '#!/bin/sh\nexit 0\n' > "$T/norl/venv/bin/rl"
 printf '#!/bin/sh\nexit 0\n' > "$T/it's/venv/bin/rl"
 chmod +x "$T/rl/venv/bin/rl" "$T/it's/venv/bin/rl"
@@ -15,7 +15,7 @@ chmod +x "$T/rl/venv/bin/rl" "$T/it's/venv/bin/rl"
 cat > "$T/bin/fake-python" <<'PY'
 #!/usr/bin/env bash
 set -euo pipefail
-vars="XDG_DATA_HOME XDG_STATE_HOME SESSION_TRACKER_PROJECTS_DIR CODEX_SESSIONS_DIR PI_SESSIONS_DIR FACTORY_HOME_OVERRIDE RINGLEADER_CLAUDE_SETTINGS"
+vars="XDG_DATA_HOME XDG_STATE_HOME SESSION_TRACKER_PROJECTS_DIR CODEX_SESSIONS_DIR PI_SESSIONS_DIR FACTORY_HOME_OVERRIDE RINGLEADER_CLAUDE_SETTINGS CLAUDE_CONFIG_DIR CODEX_HOME"
 if [ -n "${FAKE_GEN_SEEN:-}" ]; then
   for var in CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY OPENROUTER_MANAGEMENT_KEY FACTORY_API_KEY OPENCODE_API_KEY RINGLEADER_USAGE_SECRET_FILE; do
     printf '%s=%s\n' "$var" "${!var-unset}"
@@ -39,6 +39,7 @@ case "$FAKE_GEN_MODE" in
     mkdir -p "$root"
     if [ "$FAKE_GEN_MODE" = nomarker ]; then rm -f "$root/.gui-world"; else : > "$root/.gui-world"; fi
     for var in $vars; do echo "export $var='$root/$var'"; done
+    [ -z "${FAKE_GEN_OUTSIDE:-}" ] || echo "export $FAKE_GEN_OUTSIDE=/elsewhere/$FAKE_GEN_OUTSIDE"
     if [ "$FAKE_GEN_MODE" = secretout ]; then
       echo "export RINGLEADER_USAGE_SECRET_FILE=/elsewhere/usage-secrets.json"
     elif [ "$FAKE_GEN_MODE" != secretunset ]; then
@@ -57,8 +58,8 @@ for d in rl norl "it's"; do cp "$T/bin/fake-python" "$T/$d/venv/bin/python"; don
 
 run_case() {
   local mode="$1" project="$2"
-  (cd "$T/work" && CIRCUS_RINGLEADER_DIR="$project" FAKE_GEN_MODE="$mode" FAKE_RL_VERSION="${FAKE_RL_VERSION:-}" \
-    bash -c 'set -euo pipefail; source "$1/scripts/sandbox-env.sh"; printf "%s\n" "$CIRCUS_ENV_LABEL" "$CIRCUS_WORLD_ROOT"' _ "$REPO")
+  (cd "$T/work" && CIRCUS_RINGLEADER_DIR="$project" FAKE_GEN_MODE="$mode" FAKE_GEN_OUTSIDE="${FAKE_GEN_OUTSIDE:-}" \
+    bash -c 'set -euo pipefail; source "$1/scripts/sandbox-env.sh"; printf "%s\n" "$CIRCUS_ENV_LABEL" "$CIRCUS_WORLD_ROOT" "$RINGLEADER_USAGE_SECRET_FILE"' _ "$REPO")
 }
 
 expect_failure() {
@@ -82,21 +83,22 @@ expect_failure "a PATH without the world bin first is refused" badpath "$T/rl"
 expect_failure "a world without the .gui-world marker is refused" nomarker "$T/rl"
 expect_failure "a non-executable venv rl is refused" good "$T/norl"
 expect_failure "a secret file outside the world is refused" secretout "$T/rl"
-out="$(FAKE_RL_VERSION=0.2.0 run_case secretunset "$T/rl" 2>/dev/null)" || { echo "FAIL old release: an unset secret file was refused" >&2; exit 1; }
-echo "ok   an unset secret file passes for a release without account commands"
-expect_failure "an unset secret file is refused when the release prints no version" secretunset "$T/rl"
-FAKE_RL_VERSION=unknown expect_failure "an unset secret file is refused for an unparsable version" secretunset "$T/rl"
-FAKE_RL_VERSION=0.3.0.dev0 expect_failure "an unset secret file is refused for a release with account commands" secretunset "$T/rl"
-FAKE_RL_VERSION=0.2.0 expect_failure "a secret file outside the world is refused for a release without account commands" secretout "$T/rl"
-FAKE_RL_VERSION=0.3.1 expect_failure "a secret file outside the world is refused for a release with account commands" secretout "$T/rl"
+FAKE_GEN_OUTSIDE=CLAUDE_CONFIG_DIR expect_failure "a Claude config dir outside the world is refused" good "$T/rl"
+FAKE_GEN_OUTSIDE=CODEX_HOME expect_failure "a Codex home outside the world is refused" good "$T/rl"
+out="$(run_case secretunset "$T/rl" 2>/dev/null)" || { echo "FAIL unset secret file: exited non-zero" >&2; exit 1; }
+if [ "$(printf '%s\n' "$out" | tail -n 1)" != "$T/work/.local/sandbox/world/usage-secrets.json" ]; then
+  echo "FAIL unset secret file: got '$out'" >&2
+  exit 1
+fi
+echo "ok   a world without a secret file gets one inside the world"
 
 out="$(run_case good "$T/rl" 2>/dev/null)" || { echo "FAIL good world: exited non-zero" >&2; exit 1; }
-expected="$(printf '%s\n%s' sandbox "$T/work/.local/sandbox/world")"
+expected="$(printf '%s\n%s\n%s' sandbox "$T/work/.local/sandbox/world" "$T/work/.local/sandbox/world/usage-secrets.json")"
 if [ "$out" != "$expected" ]; then
   echo "FAIL good world: got '$out'" >&2
   exit 1
 fi
-echo "ok   good world exports the sandbox label and world root"
+echo "ok   good world exports the sandbox label, world root and secret file"
 
 out="$(cd "$T/work" && CIRCUS_RINGLEADER_DIR="$T/it's" FAKE_GEN_MODE=good \
   bash -c 'set -euo pipefail; source "$1/scripts/sandbox-env.sh"; python3 -c "import shlex,sys; print(shlex.split(sys.argv[1])[0])" "$CIRCUS_RL"' _ "$REPO" 2>/dev/null)" \

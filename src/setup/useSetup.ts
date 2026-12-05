@@ -64,7 +64,7 @@ export function usageUpdate(
   failure: SetupFailure | null,
   onUpdate: () => void,
 ): UsageUpdate | null {
-  if (status?.state !== 'outdated') return null;
+  if (status?.state !== 'outdated' || !status.latest_supports_usage) return null;
   return {
     updating: busy === 'ringleader',
     disabled: busy !== null || !status.can_install,

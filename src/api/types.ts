@@ -371,6 +371,7 @@ export type InstallState = 'missing' | 'too_old' | 'outdated' | 'current';
 interface SetupRequirements {
   minimum: string;
   latest: string;
+  latest_supports_usage: boolean;
   uv_available: boolean;
   can_install: boolean;
 }

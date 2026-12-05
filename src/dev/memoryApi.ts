@@ -328,7 +328,13 @@ export function createMemoryApi(seed: ListResponse, options: MemoryApiOptions = 
   let pendingHarvests = 0;
   let usage: UsageWorld = seedUsageWorld(Date.now());
   const initialSetup = options.setup ?? 'current';
-  const requirements = { minimum: '0.2.0', latest: '0.3.0', uv_available: true, can_install: true };
+  const requirements = {
+    minimum: '0.2.0',
+    latest: '0.3.0',
+    latest_supports_usage: true,
+    uv_available: true,
+    can_install: true,
+  };
   const installedVersion = { too_old: '0.1.0', outdated: '0.2.0', current: '0.3.0' } as const;
   let setup: SetupStatus =
     initialSetup === 'missing'

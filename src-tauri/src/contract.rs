@@ -229,6 +229,7 @@ pub struct SetupStatus {
     pub installed: Option<String>,
     pub minimum: String,
     pub latest: String,
+    pub latest_supports_usage: bool,
     pub uv_available: bool,
     pub can_install: bool,
 }

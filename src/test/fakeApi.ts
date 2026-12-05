@@ -105,6 +105,7 @@ export const CURRENT_SETUP: SetupStatus = {
   installed: '0.2.0',
   minimum: '0.2.0',
   latest: '0.2.0',
+  latest_supports_usage: false,
   uv_available: true,
   can_install: true,
 };

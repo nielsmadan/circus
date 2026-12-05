@@ -157,7 +157,7 @@ export function App({ api }: { readonly api: CircusApi }) {
                     <UsageView
                       api={api}
                       visible={location.destination === destination}
-                      supportRecheckKey={setup.status?.installed ?? null}
+                      installedVersion={setup.status?.installed ?? null}
                       update={update}
                     />
                   ) : (

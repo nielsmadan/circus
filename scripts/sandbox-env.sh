@@ -10,22 +10,15 @@ unset CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY OPENROUTER_MANAGEMENT_KEY FACTO
 exports="$("$RL_DIR/venv/bin/python" -m ringleader.devtools.gui_world --root "$WORLD" --exports)" \
   || { echo "sandbox: the world generator failed; nothing exported" >&2; exit 1; }
 eval "$exports"
-for var in XDG_DATA_HOME XDG_STATE_HOME SESSION_TRACKER_PROJECTS_DIR CODEX_SESSIONS_DIR PI_SESSIONS_DIR FACTORY_HOME_OVERRIDE RINGLEADER_CLAUDE_SETTINGS; do
+# a release whose world exports no secret file would otherwise fall back to the Keychain
+export RINGLEADER_USAGE_SECRET_FILE="${RINGLEADER_USAGE_SECRET_FILE:-$WORLD/usage-secrets.json}"
+for var in XDG_DATA_HOME XDG_STATE_HOME SESSION_TRACKER_PROJECTS_DIR CODEX_SESSIONS_DIR PI_SESSIONS_DIR FACTORY_HOME_OVERRIDE RINGLEADER_CLAUDE_SETTINGS CLAUDE_CONFIG_DIR CODEX_HOME RINGLEADER_USAGE_SECRET_FILE; do
   value="${!var:-}"
   case "$value" in
     "$WORLD"/*) ;;
     *) echo "sandbox: $var is not inside $WORLD (got '${value}')" >&2; exit 1 ;;
   esac
 done
-rl_version="$("$RL_DIR/venv/bin/rl" --version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+' | head -n 1 || true)"
-secret_file="${RINGLEADER_USAGE_SECRET_FILE:-}"
-case "$rl_version" in
-  0.[0-2]) secret_file="${secret_file:-$WORLD/}" ;;
-esac
-case "$secret_file" in
-  "$WORLD"/*) ;;
-  *) echo "sandbox: RINGLEADER_USAGE_SECRET_FILE is not inside $WORLD (got '${RINGLEADER_USAGE_SECRET_FILE:-}')" >&2; exit 1 ;;
-esac
 case "$PATH" in
   "$WORLD/bin:"*) ;;
   *) echo "sandbox: PATH does not start with $WORLD/bin" >&2; exit 1 ;;

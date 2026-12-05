@@ -45,7 +45,6 @@ function LoadingNote(): ReactElement {
 }
 
 function errorText(error: CircusError): string {
-  if (error.kind === 'rl_too_old') return 'Usage needs an update to Circus’s companion tools.';
   if (error.kind === 'timeout') return 'Counting usage took too long';
   return 'Couldn’t load usage';
 }

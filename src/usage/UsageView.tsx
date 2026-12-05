@@ -8,15 +8,15 @@ import { AccountsSection } from './AccountsSection';
 import { LocalSection } from './LocalSection';
 import { parseSection, SectionTabs, SECTIONS, type Section } from './SectionTabs';
 import { ACTION_CLASS, Details } from './controls';
-import { useAccounts } from './useAccounts';
-import { useLocalUsage } from './useLocalUsage';
+import { useAccounts, type AccountsView } from './useAccounts';
+import { useLocalUsage, type LocalUsage } from './useLocalUsage';
 
 const SECTION_KEY = 'circus.usage.section';
 
 export interface UsageViewProps {
   readonly api: CircusApi;
   readonly visible: boolean;
-  readonly supportRecheckKey: string | null;
+  readonly installedVersion: string | null;
   readonly update: UsageUpdate | null;
 }
 
@@ -29,10 +29,10 @@ interface ProbeResult {
   readonly probe: Probe;
 }
 
-function useUsageSupport(api: CircusApi, enabled: boolean, recheckKey: string | null) {
+function useUsageSupport(api: CircusApi, enabled: boolean, installedVersion: string | null) {
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<ProbeResult | null>(null);
-  const token = `${recheckKey ?? ''}#${attempt}`;
+  const token = `${installedVersion ?? ''}#${attempt}`;
   useEffect(() => {
     if (!enabled) return;
     let live = true;
@@ -114,39 +114,42 @@ function ProbeFailed({
   );
 }
 
-export const UsageView = memo(function UsageView({
+function isTooOld(error: CircusError | null | undefined): boolean {
+  return error?.kind === 'rl_too_old';
+}
+
+function foundTooOld(local: LocalUsage, accounts: AccountsView): boolean {
+  return (
+    isTooOld(local.entry?.error) ||
+    isTooOld(accounts.snapshot.listError) ||
+    [...accounts.snapshot.cards.values()].some((card) => isTooOld(card.error))
+  );
+}
+
+interface UsageSectionsProps {
+  readonly api: CircusApi;
+  readonly visible: boolean;
+  readonly section: Section;
+  readonly onSection: (next: Section) => void;
+  readonly update: UsageUpdate | null;
+}
+
+function UsageSections({
   api,
   visible,
-  supportRecheckKey,
+  section,
+  onSection,
   update,
-}: UsageViewProps): ReactElement {
-  const [seen, setSeen] = useState(visible);
-  if (visible && !seen) setSeen(true);
-  const [section, setSection] = useState<Section>(() => parseSection(readStored(SECTION_KEY)));
-  const { probe, retry } = useUsageSupport(api, seen, supportRecheckKey);
-  const supported = probe?.state === 'supported';
-  const local = useLocalUsage(api, supported && section === 'Local');
-  const accounts = useAccounts(api, supported && section !== 'Local');
-  const chooseSection = useCallback((next: Section) => {
-    setSection(next);
-    writeStored(SECTION_KEY, next);
-  }, []);
-
-  if (probe === null) {
-    return seen ? (
-      <p role="status" className="p-6 text-center text-sm opacity-60">
-        Loading usage…
-      </p>
-    ) : (
-      <></>
-    );
+}: UsageSectionsProps): ReactElement {
+  const local = useLocalUsage(api, section === 'Local');
+  const accounts = useAccounts(api, section !== 'Local');
+  if (foundTooOld(local, accounts)) {
+    return <UpdatePrompt update={update} />;
   }
-  if (probe.state === 'unsupported') return <UpdatePrompt update={update} />;
-  if (probe.state === 'failed') return <ProbeFailed error={probe.error} onRetry={retry} />;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="border-b border-neutral-200 px-4 py-2 dark:border-neutral-800">
-        <SectionTabs section={section} onSection={chooseSection} />
+        <SectionTabs section={section} onSection={onSection} />
       </div>
       {SECTIONS.map((candidate) => (
         <div
@@ -170,5 +173,42 @@ export const UsageView = memo(function UsageView({
         </div>
       ))}
     </div>
+  );
+}
+
+export const UsageView = memo(function UsageView({
+  api,
+  visible,
+  installedVersion,
+  update,
+}: UsageViewProps): ReactElement {
+  const [seen, setSeen] = useState(visible);
+  if (visible && !seen) setSeen(true);
+  const [section, setSection] = useState<Section>(() => parseSection(readStored(SECTION_KEY)));
+  const { probe, retry } = useUsageSupport(api, seen, installedVersion);
+  const chooseSection = useCallback((next: Section) => {
+    setSection(next);
+    writeStored(SECTION_KEY, next);
+  }, []);
+
+  if (probe === null) {
+    return seen ? (
+      <p role="status" className="p-6 text-center text-sm opacity-60">
+        Loading usage…
+      </p>
+    ) : (
+      <></>
+    );
+  }
+  if (probe.state === 'unsupported') return <UpdatePrompt update={update} />;
+  if (probe.state === 'failed') return <ProbeFailed error={probe.error} onRetry={retry} />;
+  return (
+    <UsageSections
+      api={api}
+      visible={visible}
+      section={section}
+      onSection={chooseSection}
+      update={update}
+    />
   );
 });
