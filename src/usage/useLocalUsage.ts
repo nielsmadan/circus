@@ -18,15 +18,15 @@ export interface LocalUsage {
   refresh(): void;
 }
 
-export function useLocalUsage(api: CircusApi, enabled: boolean): LocalUsage {
+export function useLocalUsage(api: CircusApi): LocalUsage {
   const loader = useMemo(() => createLocalLoader((request) => api.usageLocal(request)), [api]);
   const snapshot = useSyncExternalStore(loader.subscribe, loader.getSnapshot);
   const [choice, setChoice] = useState<LocalChoice>(DEFAULT_LOCAL_CHOICE);
   const key = localQuery(choice, new Date()).key;
 
   useEffect(() => {
-    if (enabled) loader.show(localQuery(choice, new Date()));
-  }, [enabled, choice, key, loader]);
+    loader.show(localQuery(choice, new Date()));
+  }, [choice, key, loader]);
 
   const setPeriod = useCallback(
     (period: LocalPeriod) => setChoice((current) => ({ ...current, period })),

@@ -38,7 +38,7 @@ export const PERIOD_LABELS: Readonly<Record<LocalPeriod, string>> = {
 };
 
 export const GROUP_LABELS: Readonly<Record<LocalGroup, string>> = {
-  project: 'Project',
+  project: 'Directory',
   model: 'Model',
   day: 'Day',
   source: 'Agent',
@@ -125,8 +125,17 @@ function dailyBars(
   });
 }
 
-export function rankRows(rows: readonly UsageLocalRow[]): UsageLocalRow[] {
-  return [...rows].sort((a, b) => b.tokens - a.tokens || a.key.localeCompare(b.key));
+export const SORTS = ['tokens', 'cost'] as const;
+export type LocalSort = (typeof SORTS)[number];
+
+const byTokens = (a: UsageLocalRow, b: UsageLocalRow): number =>
+  b.tokens - a.tokens || a.key.localeCompare(b.key);
+
+const byCost = (a: UsageLocalRow, b: UsageLocalRow): number =>
+  (b.cost ?? -1) - (a.cost ?? -1) || byTokens(a, b);
+
+export function rankRows(rows: readonly UsageLocalRow[], sort: LocalSort): UsageLocalRow[] {
+  return [...rows].sort(sort === 'cost' ? byCost : byTokens);
 }
 
 export function emptyText(period: LocalPeriod): string {

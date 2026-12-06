@@ -340,7 +340,10 @@ export const isValidLabel = (label: string): boolean =>
   label.trim() === label &&
   !CONTROL.test(label);
 
-export type KeyMode = 'replace' | 'add' | 'add_first';
+export const refreshFailed = (result: ProviderResult): boolean =>
+  result.stale && result.status === 'error';
+
+export type KeyMode = 'replace' | 'add_first';
 
 export type AccountVerb = 'add' | 'update' | 'remove' | 'unhide';
 

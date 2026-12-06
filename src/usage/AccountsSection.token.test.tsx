@@ -184,7 +184,7 @@ describe('AccountsSection token cards', () => {
     expect(env.getByText(/^As of /)).toBeInTheDocument();
   });
 
-  it('shows missing keys as not set up with a way to add one, not as an error', async () => {
+  it('shows only key spend on a card with just an API key', async () => {
     reports.set(
       TEAM.id,
       makeReport(TEAM, [
@@ -195,15 +195,28 @@ describe('AccountsSection token cards', () => {
     );
     await renderSection([TEAM]);
     const team = within(card('Team key'));
-    expect(
-      team.getByText('Not set up. Add a management key to see your account’s activity.'),
-    ).toBeInTheDocument();
-    expect(
-      team.getByText('Not set up. Add a management key to see your credits and balance.'),
-    ).toBeInTheDocument();
+    expect(team.getAllByRole('region').map((region) => region.getAttribute('aria-label'))).toEqual([
+      'Key spend',
+    ]);
     expect(team.getByRole('region', { name: 'Key spend' })).toHaveTextContent('$37.50');
-    expect(team.queryAllByRole('alert')).toEqual([]);
-    expect(team.getAllByRole('button', { name: 'Add key' })).toHaveLength(1);
+    expect(team.queryByRole('button', { name: 'Add key' })).toBeNull();
+  });
+
+  it('shows only credits and activity on a card with just a management key', async () => {
+    reports.set(
+      TEAM.id,
+      makeReport(TEAM, [
+        missing(TEAM, 'key'),
+        part(TEAM, 'activity', ACTIVITY),
+        part(TEAM, 'credits', CREDITS),
+      ]),
+    );
+    await renderSection([TEAM]);
+    const team = within(card('Team key'));
+    expect(team.getAllByRole('region').map((region) => region.getAttribute('aria-label'))).toEqual([
+      'Credits',
+      'Activity',
+    ]);
   });
 
   it('says a key without management rights cannot read activity', async () => {
@@ -257,13 +270,31 @@ describe('AccountsSection token cards', () => {
     reports.set(
       TEAM.id,
       makeReport(TEAM, [
-        part(TEAM, 'key', KEY, { stale: true, diagnostic: makeDiagnostic('rate_limited') }),
+        part(TEAM, 'key', KEY, {
+          status: 'error',
+          stale: true,
+          diagnostic: makeDiagnostic('rate_limited'),
+        }),
       ]),
     );
     await renderSection([TEAM]);
     const team = within(card('Team key'));
     expect(team.getByRole('region', { name: 'Key spend' })).toHaveTextContent('$37.50');
     expect(team.getByText('Out of date')).toBeInTheDocument();
+  });
+
+  it('does not call a report out of date just for being past the cache window', async () => {
+    reports.set(TEAM.id, makeReport(TEAM, [part(TEAM, 'key', KEY, { stale: true, cached: true })]));
+    await renderSection([TEAM]);
+    const footer = within(card('Team key')).getByText(/^As of /).parentElement as HTMLElement;
+    expect(footer.children).toHaveLength(1);
+  });
+
+  it('says the remaining limit is for the current reset period', async () => {
+    reports.set(TEAM.id, makeReport(TEAM, [part(TEAM, 'key', { ...KEY, limit_reset: 'daily' })]));
+    await renderSection([TEAM]);
+    const spend = within(within(card('Team key')).getByRole('region', { name: 'Key spend' }));
+    expect(spend.getByText('Remaining today')).toBeInTheDocument();
   });
 
   it('shows no limit and no remaining row for an unlimited key', async () => {
@@ -281,9 +312,9 @@ describe('AccountsSection token cards', () => {
     await renderSection([TEAM]);
     const spend = within(within(card('Team key')).getByRole('region', { name: 'Key spend' }));
     expect(spend.getAllByRole('term').map((term) => term.textContent)).toEqual([
-      'Today',
-      'This week',
-      'This month',
+      'Today (UTC)',
+      'Since Monday',
+      'Since Nov 1',
       'Limit',
     ]);
     expect(spend.getByText('No limit')).toBeInTheDocument();
@@ -348,7 +379,11 @@ describe('AccountsSection token account changes', () => {
     await renderSection([TEAM]);
     fireEvent.click(screen.getByRole('button', { name: 'Add key' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Add an account' }));
-    expect(dialog.getAllByRole('radio').map((radio) => radio.textContent)).toEqual(['OpenRouter']);
+    expect(dialog.getAllByRole('radio').map((radio) => radio.textContent)).toEqual([
+      'OpenRouter API key',
+      'OpenRouter management key',
+    ]);
+    expect(dialog.queryByLabelText(/^Management key/)).toBeNull();
     const added = { ...TEAM, id: 'fresh0000000001', label: 'Spare' };
     api.reply('addUsageAccount', makeAccountOutcome({ account: added }));
     fireEvent.change(dialog.getByLabelText('Label'), { target: { value: 'Spare' } });
@@ -375,22 +410,21 @@ describe('AccountsSection token account changes', () => {
     expect(dialog.queryByText('Leave a field empty to keep its current key.')).toBeNull();
   });
 
-  it('adds a management key to a card that lacks one and refreshes it', async () => {
-    reports.set(TEAM.id, makeReport(TEAM, [part(TEAM, 'key', KEY), missing(TEAM, 'activity')]));
+  it('adds a management key as an account of its own', async () => {
     await renderSection([TEAM]);
-    fireEvent.click(within(card('Team key')).getByRole('button', { name: 'Add key' }));
-    const dialog = within(screen.getByRole('dialog', { name: 'Add a key for “Team key”' }));
-    expect(dialog.getByText('Leave a field empty to keep its current key.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add key' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Add an account' }));
+    fireEvent.click(dialog.getByRole('radio', { name: 'OpenRouter management key' }));
+    expect(dialog.getByText(/create a management key/)).toBeInTheDocument();
+    expect(dialog.queryByLabelText(/^API key/)).toBeNull();
+    const added = { ...TEAM, id: 'fresh0000000002', label: 'Billing' };
+    api.reply('addUsageAccount', makeAccountOutcome({ account: added }));
+    fireEvent.change(dialog.getByLabelText('Label'), { target: { value: 'Billing' } });
     fireEvent.change(dialog.getByLabelText(/^Management key/), { target: { value: 'sk-mgmt' } });
-    reports.set(TEAM.id, full(TEAM));
-    fireEvent.click(dialog.getByRole('button', { name: 'Add key' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Add' }));
     await settle();
-    expect(api.argsOf('updateUsageAccount')).toEqual([
-      [{ id: TEAM.id, secrets: { management_key: 'sk-mgmt' } }],
+    expect(api.argsOf('addUsageAccount')).toEqual([
+      [{ provider: 'openrouter', label: 'Billing', secrets: { management_key: 'sk-mgmt' } }],
     ]);
-    expect(api.argsOf('usageToken').at(-1)).toEqual([
-      { account: TEAM.id, mode: 'refresh', report: 'all', days: 7 },
-    ]);
-    expect(within(card('Team key')).getByRole('table')).toBeInTheDocument();
   });
 });

@@ -97,7 +97,22 @@ describe('rankRows', () => {
       { key: 'c', tokens: 9, records: 1 },
       { key: 'a', tokens: 5, records: 1 },
     ];
-    expect(rankRows(rows).map((row) => row.key)).toEqual(['c', 'a', 'b']);
+    expect(rankRows(rows, 'tokens').map((row) => row.key)).toEqual(['c', 'a', 'b']);
+  });
+
+  it('ranks by cost with unpriced rows last, then by tokens', () => {
+    const rows = [
+      { key: 'unpriced', tokens: 99, records: 1 },
+      { key: 'cheap', tokens: 50, records: 1, cost: 0.5 },
+      { key: 'dear', tokens: 5, records: 1, cost: 3 },
+      { key: 'cheap-big', tokens: 80, records: 1, cost: 0.5 },
+    ];
+    expect(rankRows(rows, 'cost').map((row) => row.key)).toEqual([
+      'dear',
+      'cheap-big',
+      'cheap',
+      'unpriced',
+    ]);
   });
 });
 

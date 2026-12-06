@@ -20,7 +20,9 @@ afterEach(() => {
 });
 
 async function renderVisible(update: UsageUpdate | null = null) {
-  const view = render(<UsageView api={api} visible installedVersion="0.5.0" update={update} />);
+  const view = render(
+    <UsageView api={api} visible prefetch={false} installedVersion="0.5.0" update={update} />,
+  );
   await settle();
   return view;
 }
@@ -33,20 +35,54 @@ const choose = (group: string, label: string) =>
 describe('UsageView', () => {
   it('fetches nothing until it is first visible, then loads the last 7 days by project', async () => {
     const view = render(
-      <UsageView api={api} visible={false} installedVersion="0.5.0" update={null} />,
+      <UsageView
+        api={api}
+        visible={false}
+        prefetch={false}
+        installedVersion="0.5.0"
+        update={null}
+      />,
     );
     await settle();
     expect(api.count('usageSupported')).toBe(0);
     expect(api.count('usageLocal')).toBe(0);
 
-    view.rerender(<UsageView api={api} visible installedVersion="0.5.0" update={null} />);
+    view.rerender(
+      <UsageView api={api} visible prefetch={false} installedVersion="0.5.0" update={null} />,
+    );
     await settle();
     expect(api.count('usageSupported')).toBe(1);
     expect(api.argsOf('usageLocal')).toEqual([[{ since: '2026-11-22', by: 'project' }]]);
 
-    view.rerender(<UsageView api={api} visible={false} installedVersion="0.5.0" update={null} />);
-    view.rerender(<UsageView api={api} visible installedVersion="0.5.0" update={null} />);
+    view.rerender(
+      <UsageView
+        api={api}
+        visible={false}
+        prefetch={false}
+        installedVersion="0.5.0"
+        update={null}
+      />,
+    );
+    view.rerender(
+      <UsageView api={api} visible prefetch={false} installedVersion="0.5.0" update={null} />,
+    );
     await settle();
+    expect(api.count('usageSupported')).toBe(1);
+    expect(api.count('usageLocal')).toBe(1);
+  });
+
+  it('loads Local and the accounts in the background once asked to prefetch', async () => {
+    const view = render(
+      <UsageView api={api} visible={false} prefetch installedVersion="0.5.0" update={null} />,
+    );
+    await settle();
+    expect(api.count('usageSupported')).toBe(1);
+    expect(api.argsOf('usageLocal')).toEqual([[{ since: '2026-11-22', by: 'project' }]]);
+    expect(api.count('usageAccounts')).toBe(1);
+
+    view.rerender(<UsageView api={api} visible prefetch installedVersion="0.5.0" update={null} />);
+    await settle();
+    expect(screen.getByRole('columnheader', { name: 'Directory' })).toBeInTheDocument();
     expect(api.count('usageSupported')).toBe(1);
     expect(api.count('usageLocal')).toBe(1);
   });
@@ -78,6 +114,7 @@ describe('UsageView', () => {
       <UsageView
         api={api}
         visible
+        prefetch={false}
         installedVersion="0.5.0"
         update={{
           updating: false,
@@ -103,7 +140,9 @@ describe('UsageView', () => {
     api.setDefault('usageSupported', () => Promise.resolve(false));
     const view = await renderVisible(null);
     api.setDefault('usageSupported', () => Promise.resolve(true));
-    view.rerender(<UsageView api={api} visible installedVersion="0.5.1" update={null} />);
+    view.rerender(
+      <UsageView api={api} visible prefetch={false} installedVersion="0.5.1" update={null} />,
+    );
     await settle();
     expect(api.count('usageSupported')).toBe(2);
     expect(screen.getByRole('tab', { name: 'Local' })).toHaveAttribute('aria-selected', 'true');
@@ -119,12 +158,15 @@ describe('UsageView', () => {
     await settle();
     choose('Group by', 'Model');
     await settle();
+    choose('Group by', 'Directory');
+    await settle();
     expect(api.argsOf('usageLocal').map(([request]) => request)).toEqual([
       { since: '2026-11-22', by: 'project' },
       { since: '2026-10-30', by: 'project' },
       { since: '2026-10-30', by: 'source' },
       { since: null, by: 'source' },
       { since: null, by: 'model' },
+      { since: null, by: 'project' },
     ]);
   });
 
@@ -173,6 +215,48 @@ describe('UsageView', () => {
       'title',
       'Some of this usage has no known price',
     );
+  });
+
+  it('sorts by estimated cost when its column is chosen', async () => {
+    api.reply(
+      'usageLocal',
+      makeUsageLocal({
+        rows: [
+          { key: 'busy', tokens: 900, records: 1, cost: 0.5 },
+          { key: 'dear', tokens: 10, records: 1, cost: 4 },
+          { key: 'unpriced', tokens: 50, records: 1 },
+        ],
+      }),
+    );
+    await renderVisible();
+    const keys = () =>
+      within(screen.getByRole('table'))
+        .getAllByRole('rowheader')
+        .map((cell) => cell.textContent);
+    expect(keys()).toEqual(['busy', 'unpriced', 'dear']);
+    expect(screen.getByRole('columnheader', { name: /Tokens/ })).toHaveAttribute(
+      'aria-sort',
+      'descending',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Est\. cost/ }));
+    expect(keys()).toEqual(['dear', 'busy', 'unpriced']);
+    expect(screen.getByRole('columnheader', { name: /Est\. cost/ })).toHaveAttribute(
+      'aria-sort',
+      'descending',
+    );
+  });
+
+  it('shows a bar’s tokens in a tooltip while it is hovered', async () => {
+    await renderVisible();
+    const chart = screen.getByRole('list', { name: 'Tokens per day' });
+    const bars = within(chart).getAllByRole('listitem');
+    fireEvent.mouseEnter(bars[6] as HTMLElement);
+    expect(screen.getByText('Nov 28: 1,247 tokens')).toBeInTheDocument();
+    fireEvent.mouseEnter(bars[5] as HTMLElement);
+    expect(screen.getByText('Nov 27: 670 tokens')).toBeInTheDocument();
+    fireEvent.mouseLeave(chart);
+    expect(screen.queryByText('Nov 27: 670 tokens')).toBeNull();
   });
 
   it('draws a bar for every day of the period', async () => {
@@ -238,7 +322,7 @@ describe('UsageView', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     vi.setSystemTime(new Date(Date.UTC(2026, 10, 28, 12)));
     api.defer('usageLocal');
-    render(<UsageView api={api} visible installedVersion="0.5.0" update={null} />);
+    render(<UsageView api={api} visible prefetch={false} installedVersion="0.5.0" update={null} />);
     await settle();
     expect(screen.getByRole('status')).toHaveTextContent('Loading usage…');
     act(() => vi.advanceTimersByTime(4000));
@@ -375,7 +459,9 @@ describe('UsageView', () => {
       stderr_tail: null,
     });
     const view = await renderVisible();
-    view.rerender(<UsageView api={api} visible installedVersion="0.5.1" update={null} />);
+    view.rerender(
+      <UsageView api={api} visible prefetch={false} installedVersion="0.5.1" update={null} />,
+    );
     await settle();
     expect(screen.getByRole('rowheader', { name: 'alpha' })).toBeInTheDocument();
     expect(api.count('usageLocal')).toBe(2);

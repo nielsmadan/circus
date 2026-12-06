@@ -157,6 +157,7 @@ export function App({ api }: { readonly api: CircusApi }) {
                     <UsageView
                       api={api}
                       visible={location.destination === destination}
+                      prefetch={controller.list !== null}
                       installedVersion={setup.status?.installed ?? null}
                       update={update}
                     />

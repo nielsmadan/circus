@@ -211,10 +211,17 @@ describe('App shell', () => {
     expect(panel('Overview')).toBeVisible();
   });
 
-  it('asks for usage only once Usage is first opened', async () => {
+  it('loads usage in the background once the inbox has loaded', async () => {
+    const cached = api.defer('cachedList');
+    const list = api.defer('list');
+    api.defer('scan');
     renderApp();
-    await act(async () => {});
+    await act(async () => cached.resolve(null));
     expect(api.count('usageSupported')).toBe(0);
+    await act(async () => list.resolve(makeList([rowA, rowB])));
+    expect(api.count('usageSupported')).toBe(1);
+    expect(api.count('usageLocal')).toBe(1);
+    expect(api.count('usageAccounts')).toBe(1);
     await userEvent.click(destination('Usage'));
     await act(async () => {});
     expect(api.count('usageSupported')).toBe(1);

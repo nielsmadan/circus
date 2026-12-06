@@ -54,6 +54,48 @@ const CONSOLE_STEPS: Readonly<Partial<Record<KnownProvider, string>>> = {
     'Open OpenRouter’s key settings. An API key shows what that key spent; a management key also shows your account’s activity and credits. Add either or both.',
 };
 
+const FIELD_STEPS: Readonly<Record<string, string>> = {
+  'openrouter:api_key':
+    'Open OpenRouter’s key settings and create an API key. Its card shows what that key spent.',
+  'openrouter:management_key':
+    'Open OpenRouter’s key settings and create a management key. Its card shows your account’s credits and activity.',
+};
+
+interface AddChoice {
+  readonly id: string;
+  readonly label: string;
+  readonly setup: ProviderSetup;
+  readonly step: string | undefined;
+}
+
+const keyName = (label: string): string =>
+  /^[A-Z][a-z]/.test(label) ? `${label.charAt(0).toLowerCase()}${label.slice(1)}` : label;
+
+const eitherKey = (setup: ProviderSetup): boolean =>
+  setup.fields.length > 1 && setup.fields.every((field) => field.optional);
+
+const addChoices = (providers: readonly ProviderSetup[]): AddChoice[] =>
+  providers.flatMap((setup) =>
+    eitherKey(setup)
+      ? setup.fields.map((field): AddChoice => {
+          const id = `${setup.provider}:${field.name}`;
+          return {
+            id,
+            label: `${setup.display_name} ${keyName(field.label)}`,
+            setup: { ...setup, fields: [{ ...field, optional: false }] },
+            step: FIELD_STEPS[id],
+          };
+        })
+      : [
+          {
+            id: setup.provider,
+            label: setup.display_name,
+            setup,
+            step: undefined,
+          } satisfies AddChoice,
+        ],
+  );
+
 function consoleStep(setup: ProviderSetup): string {
   const known = isKnownProvider(setup.provider) ? CONSOLE_STEPS[setup.provider] : undefined;
   return (
@@ -96,15 +138,19 @@ function useConsole(onOpenConsole: OpenConsole) {
 
 function Steps({
   setup,
+  step,
   onOpenConsole,
 }: {
   readonly setup: ProviderSetup;
+  readonly step?: string | undefined;
   readonly onOpenConsole: OpenConsole;
 }): ReactElement {
   const browser = useConsole(onOpenConsole);
   const keyed = setup.credential !== 'codex_home';
   const url = setup.url;
-  const steps = keyed ? [consoleStep(setup), `Paste it below. ${KEYCHAIN_NOTE}`] : CODEX_STEPS;
+  const steps = keyed
+    ? [step ?? consoleStep(setup), `Paste it below. ${KEYCHAIN_NOTE}`]
+    : CODEX_STEPS;
   return (
     <div className="flex flex-col gap-2">
       <ol className="list-decimal space-y-1 pl-5 text-sm opacity-80">
@@ -275,12 +321,14 @@ export interface AddAccountDialogProps {
 
 export function AddAccountDialog(props: AddAccountDialogProps): ReactElement {
   const { providers, onAdd, onOpenConsole, onSignIn, onClose } = props;
-  const [provider, setProvider] = useState(providers[0]?.provider ?? '');
+  const choices = addChoices(providers);
+  const [choiceId, setChoiceId] = useState(choices[0]?.id ?? '');
   const [label, setLabel] = useState('');
   const [added, setAdded] = useState<Account | null>(null);
   const labelRef = useRef<HTMLInputElement>(null);
-  const setup = providers.find((candidate) => candidate.provider === provider) ?? null;
-  const form = useKeyForm('add', setup?.display_name ?? provider);
+  const choice = choices.find((candidate) => candidate.id === choiceId) ?? null;
+  const setup = choice?.setup ?? null;
+  const form = useKeyForm('add', setup?.display_name ?? choiceId);
   const signInRef = useRef<HTMLButtonElement>(null);
   const close = () => {
     if (!form.busy) onClose();
@@ -313,7 +361,7 @@ export function AddAccountDialog(props: AddAccountDialogProps): ReactElement {
     );
   }
 
-  if (setup === null) {
+  if (choice === null || setup === null) {
     return (
       <DialogFrame title="Add an account" onClose={onClose}>
         <p className="text-sm opacity-80">No accounts of this kind can be added yet.</p>
@@ -336,7 +384,7 @@ export function AddAccountDialog(props: AddAccountDialogProps): ReactElement {
     (fields.length === 0 || Object.keys(secrets).length > 0);
 
   const chooseProvider = (next: string) => {
-    setProvider(next);
+    setChoiceId(next);
     form.reset();
   };
 
@@ -359,18 +407,16 @@ export function AddAccountDialog(props: AddAccountDialogProps): ReactElement {
     );
   };
 
-  const labels = Object.fromEntries(
-    providers.map((candidate) => [candidate.provider, candidate.display_name]),
-  );
+  const labels = Object.fromEntries(choices.map((candidate) => [candidate.id, candidate.label]));
 
   return (
     <DialogFrame title="Add an account" initialFocus={labelRef} onClose={close}>
       <form onSubmit={onSubmit} className="flex flex-col gap-3">
         <Choices<string>
           label="Provider"
-          options={providers.map((candidate) => candidate.provider)}
+          options={choices.map((candidate) => candidate.id)}
           labels={labels}
-          value={setup.provider}
+          value={choice.id}
           onChange={chooseProvider}
         />
         <label className="block text-sm">
@@ -385,7 +431,7 @@ export function AddAccountDialog(props: AddAccountDialogProps): ReactElement {
             className={INPUT_CLASS}
           />
         </label>
-        <Steps setup={setup} onOpenConsole={onOpenConsole} />
+        <Steps setup={setup} step={choice.step} onOpenConsole={onOpenConsole} />
         <SecretInputs
           fields={fields}
           values={form.values}
@@ -407,7 +453,6 @@ export function AddAccountDialog(props: AddAccountDialogProps): ReactElement {
 const REPLACE_LABELS: Readonly<Record<KeyMode, { readonly idle: string; readonly busy: string }>> =
   {
     replace: { idle: 'Replace key', busy: 'Replacing…' },
-    add: { idle: 'Add key', busy: 'Adding…' },
     add_first: { idle: 'Add key', busy: 'Adding…' },
   };
 

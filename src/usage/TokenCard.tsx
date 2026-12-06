@@ -21,6 +21,7 @@ import {
   displayName,
   isKnownAccount,
   newestFetch,
+  refreshFailed,
   reportProblem,
   shownDiagnostic,
   tokenPartProblem,
@@ -29,6 +30,8 @@ import {
   type KeyMode,
 } from './diagnostics';
 import { dayLabel, formatCost, fullTokens } from './format';
+import { isoDay } from '../lib/isoDay';
+import { DAY_MS } from '../localDay';
 import { ACTION_CLASS, Details } from './controls';
 
 const PARTS: readonly TokenPart[] = ['key', 'credits', 'activity'];
@@ -70,18 +73,35 @@ const limitText = (data: KeySpendData): string =>
     ? 'No limit'
     : `${formatCost(data.limit_usd)}${data.limit_reset === null ? '' : ` ${data.limit_reset}`}`;
 
-function KeySpend({ data }: { readonly data: KeySpendData }): ReactElement {
+const REMAINING_LABELS: Readonly<Record<string, string>> = {
+  daily: 'Remaining today',
+  weekly: 'Remaining this week',
+  monthly: 'Remaining this month',
+};
+
+const remainingLabel = (data: KeySpendData): string =>
+  data.limit_reset === null ? 'Remaining' : (REMAINING_LABELS[data.limit_reset] ?? 'Remaining');
+
+const monthStart = (atMs: number): string => `${isoDay(Math.floor(atMs / DAY_MS)).slice(0, 7)}-01`;
+
+function KeySpend({
+  data,
+  atMs,
+}: {
+  readonly data: KeySpendData;
+  readonly atMs: number;
+}): ReactElement {
   return (
     <Figures
       label="Key spend"
       figures={[
-        ['Today', formatCost(data.usage_daily_usd)],
-        ['This week', formatCost(data.usage_weekly_usd)],
-        ['This month', formatCost(data.usage_monthly_usd)],
+        ['Today (UTC)', formatCost(data.usage_daily_usd)],
+        ['Since Monday', formatCost(data.usage_weekly_usd)],
+        [`Since ${dayLabel(monthStart(atMs))}`, formatCost(data.usage_monthly_usd)],
         ['Limit', limitText(data)],
         ...(data.limit_remaining_usd === null
           ? []
-          : [['Remaining', formatCost(data.limit_remaining_usd)] as const]),
+          : [[remainingLabel(data), formatCost(data.limit_remaining_usd)] as const]),
       ]}
     />
   );
@@ -160,14 +180,19 @@ function Activity({ data }: { readonly data: ActivityData }): ReactElement {
 function PartBody({
   part,
   result,
+  nowMs,
 }: {
   readonly part: TokenPart;
   readonly result: ProviderResult;
+  readonly nowMs: number;
 }): ReactElement | null {
   const key = part === 'key' ? keyData(result.data) : null;
   const credits = part === 'credits' ? creditsData(result.data) : null;
   const activity = part === 'activity' ? activityData(result.data) : null;
-  if (key !== null) return <KeySpend data={key} />;
+  if (key !== null) {
+    const fetched = result.fetched_at === null ? Number.NaN : Date.parse(result.fetched_at);
+    return <KeySpend data={key} atMs={Number.isNaN(fetched) ? nowMs : fetched} />;
+  }
   if (credits !== null) return <Credits data={credits} />;
   if (activity !== null) return <Activity data={activity} />;
   return null;
@@ -177,16 +202,18 @@ function PartSection({
   part,
   result,
   problem,
+  nowMs,
 }: {
   readonly part: TokenPart;
   readonly result: ProviderResult;
   readonly problem: Problem | null;
+  readonly nowMs: number;
 }): ReactElement {
   return (
     <section aria-label={PART_TITLE[part]} className="flex flex-col gap-1">
       <h4 className="text-xs font-medium opacity-70">{PART_TITLE[part]}</h4>
       {problem !== null && <ProblemText problem={problem} />}
-      <PartBody part={part} result={result} />
+      <PartBody part={part} result={result} nowMs={nowMs} />
     </section>
   );
 }
@@ -240,11 +267,13 @@ export interface TokenCardModel {
 
 const EMPTY: Problem = { text: 'Nothing to show yet.', action: 'refresh', detail: null };
 
-function keyModeOf(parts: readonly PartView[]): KeyMode {
-  const missing = (view: PartView) => shownDiagnostic(view.result)?.code === 'missing_key';
-  if (!parts.some(missing)) return 'replace';
-  return parts.some((view) => !missing(view)) ? 'add' : 'add_first';
-}
+const isMissing = (view: PartView): boolean => shownDiagnostic(view.result)?.code === 'missing_key';
+
+const keyModeOf = (parts: readonly PartView[]): KeyMode =>
+  parts.length > 0 && parts.every(isMissing) ? 'add_first' : 'replace';
+
+const coveredParts = (parts: readonly PartView[]): readonly PartView[] =>
+  parts.some((view) => !isMissing(view)) ? parts.filter((view) => !isMissing(view)) : parts;
 
 export function tokenCardModel(
   account: Account,
@@ -254,7 +283,7 @@ export function tokenCardModel(
   const results = report?.results ?? [];
   const top = report?.diagnostic ?? null;
   const topProblem = top === null ? null : reportProblem(top);
-  const parts: PartView[] =
+  const allParts: PartView[] =
     top === null && report !== null
       ? PARTS.flatMap((part) => {
           const result = results.find((candidate) => candidate.scope === part);
@@ -265,6 +294,7 @@ export function tokenCardModel(
           return [{ part, result, problem }];
         })
       : [];
+  const parts = coveredParts(allParts);
   const first = parts[0]?.problem ?? null;
   const sharedProblem =
     parts.length > 1 &&
@@ -285,7 +315,7 @@ export function tokenCardModel(
     ],
     keyMode: keyModeOf(parts),
     fetchedAt: newestFetch(report),
-    stale: results.some((result) => result.stale),
+    stale: results.some(refreshFailed),
   };
 }
 
@@ -323,6 +353,7 @@ export function TokenCard(props: AccountCardProps): ReactElement {
             part={view.part}
             result={view.result}
             problem={view.problem}
+            nowMs={nowMs}
           />
         ))}
       {entry?.error != null && <LoadError error={entry.error} />}

@@ -14,7 +14,7 @@ export interface AccountsView {
 
 const TOKEN_ACTIVITY_DAYS = 7;
 
-export function useAccounts(api: CircusApi, enabled: boolean): AccountsView {
+export function useAccounts(api: CircusApi): AccountsView {
   const store = useMemo(
     () =>
       createAccountStore(api, (account, mode) =>
@@ -26,7 +26,7 @@ export function useAccounts(api: CircusApi, enabled: boolean): AccountsView {
   );
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   useEffect(() => {
-    if (enabled) store.open();
-  }, [enabled, store]);
+    store.open();
+  }, [store]);
   return { store, snapshot };
 }

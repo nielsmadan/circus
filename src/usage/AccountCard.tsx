@@ -19,6 +19,7 @@ import {
   isUnsigned,
   momentText,
   planText,
+  refreshFailed,
   reportProblem,
   resultProblem,
   shownDiagnostic,
@@ -374,7 +375,7 @@ export function AccountCard(props: AccountCardProps): ReactElement {
   const elapsed = (data?.windows ?? []).some(
     (window) => windowReset(window, nowMs).state === 'elapsed',
   );
-  const stale = result?.stale === true;
+  const stale = result !== null && (claude ? result.stale : refreshFailed(result));
   const fetchedAt = result?.fetched_at ?? null;
 
   return (

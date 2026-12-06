@@ -13,6 +13,7 @@ import {
   PERIODS,
   rankRows,
   type LocalGroup,
+  type LocalSort,
 } from './localUsage';
 import type { LocalResult } from './localLoader';
 import { ACTION_CLASS, Choices, ErrorBanner } from './controls';
@@ -74,35 +75,59 @@ function Cost({
 const barText = (bar: DayBar): string =>
   `${UNIT_LABELS[bar.unit]}${bar.unit === 'month' ? monthLabel(bar.day) : dayLabel(bar.day)}: ${fullTokens(bar.tokens)} tokens`;
 
+const TIP_EDGE = 0.15;
+
+function BarTip({ bar, at }: { readonly bar: DayBar; readonly at: number }): ReactElement {
+  const align =
+    at < TIP_EDGE ? 'translate-x-0' : at > 1 - TIP_EDGE ? '-translate-x-full' : '-translate-x-1/2';
+  return (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none absolute bottom-full z-10 mb-1 rounded bg-neutral-900 px-2 py-1 text-xs whitespace-nowrap text-white shadow dark:bg-neutral-100 dark:text-neutral-900 ${align}`}
+      style={{ left: `${at * 100}%` }}
+    >
+      {barText(bar)}
+    </div>
+  );
+}
+
 function DayBars({ data }: { readonly data: LocalResult }): ReactElement {
   const { usage, today } = data;
   const bars = useMemo(
     () => dayBars(usage.per_day, usage.since, today),
     [usage.per_day, usage.since, today],
   );
+  const [hovered, setHovered] = useState<number | null>(null);
   const peak = Math.max(1, ...bars.map((bar) => bar.tokens));
   const first = bars[0];
+  const shown = hovered === null ? undefined : bars[hovered];
   return (
     <figure className="flex flex-col gap-1">
-      <div
-        role="list"
-        aria-label={CHART_LABELS[first?.unit ?? 'day']}
-        className="flex h-24 items-end gap-px"
-      >
-        {bars.map((bar) => (
-          <div
-            key={bar.day}
-            role="listitem"
-            aria-label={barText(bar)}
-            title={barText(bar)}
-            className="flex h-full min-w-0 flex-1 items-end"
-          >
+      <div className="relative">
+        <div
+          role="list"
+          aria-label={CHART_LABELS[first?.unit ?? 'day']}
+          onMouseLeave={() => setHovered(null)}
+          className="flex h-24 items-end gap-px"
+        >
+          {bars.map((bar, at) => (
             <div
-              className="w-full rounded-t-sm bg-blue-500/70 dark:bg-blue-400/70"
-              style={{ height: `${(bar.tokens / peak) * 100}%` }}
-            />
-          </div>
-        ))}
+              key={bar.day}
+              role="listitem"
+              aria-label={barText(bar)}
+              onMouseEnter={() => setHovered(at)}
+              className="group flex h-full min-w-0 flex-1 items-end"
+            >
+              <div
+                className="w-full rounded-t-sm bg-blue-500/70 group-hover:bg-blue-600 dark:bg-blue-400/70 dark:group-hover:bg-blue-300"
+                style={{ height: `${(bar.tokens / peak) * 100}%` }}
+              />
+            </div>
+          ))}
+        </div>
+        {shown !== undefined && hovered !== null && (
+          <BarTip bar={shown} at={(hovered + 0.5) / bars.length} />
+        )}
       </div>
       {first !== undefined && (
         <figcaption className="flex justify-between text-xs opacity-60">
@@ -115,6 +140,36 @@ function DayBars({ data }: { readonly data: LocalResult }): ReactElement {
   );
 }
 
+function SortHeader({
+  sort,
+  current,
+  onSort,
+  className = '',
+  children,
+}: {
+  readonly sort: LocalSort;
+  readonly current: LocalSort;
+  readonly onSort: (sort: LocalSort) => void;
+  readonly className?: string;
+  readonly children: string;
+}): ReactElement {
+  const active = sort === current;
+  return (
+    <th
+      scope="col"
+      aria-sort={active ? 'descending' : 'none'}
+      className={`py-1 text-right font-medium whitespace-nowrap ${className}`}
+    >
+      <button type="button" onClick={() => onSort(sort)} className="rounded px-0.5 hover:underline">
+        {children}
+        <span aria-hidden="true" className={active ? '' : 'invisible'}>
+          {' ↓'}
+        </span>
+      </button>
+    </th>
+  );
+}
+
 function RankedTable({
   rows,
   by,
@@ -122,7 +177,8 @@ function RankedTable({
   readonly rows: readonly UsageLocalRow[];
   readonly by: LocalGroup;
 }): ReactElement {
-  const ranked = useMemo(() => rankRows(rows), [rows]);
+  const [sort, setSort] = useState<LocalSort>('tokens');
+  const ranked = useMemo(() => rankRows(rows, sort), [rows, sort]);
   return (
     <table className="w-full text-sm">
       <thead>
@@ -130,12 +186,12 @@ function RankedTable({
           <th scope="col" className="w-full py-1 pr-2 font-medium">
             {GROUP_LABELS[by]}
           </th>
-          <th scope="col" className="py-1 pr-2 text-right font-medium whitespace-nowrap">
+          <SortHeader sort="tokens" current={sort} onSort={setSort} className="pr-2">
             Tokens
-          </th>
-          <th scope="col" className="py-1 text-right font-medium whitespace-nowrap">
+          </SortHeader>
+          <SortHeader sort="cost" current={sort} onSort={setSort}>
             Est. cost
-          </th>
+          </SortHeader>
         </tr>
       </thead>
       <tbody>

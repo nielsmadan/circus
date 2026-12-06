@@ -16,6 +16,7 @@ const SECTION_KEY = 'circus.usage.section';
 export interface UsageViewProps {
   readonly api: CircusApi;
   readonly visible: boolean;
+  readonly prefetch: boolean;
   readonly installedVersion: string | null;
   readonly update: UsageUpdate | null;
 }
@@ -141,8 +142,8 @@ function UsageSections({
   onSection,
   update,
 }: UsageSectionsProps): ReactElement {
-  const local = useLocalUsage(api, section === 'Local');
-  const accounts = useAccounts(api, section !== 'Local');
+  const local = useLocalUsage(api);
+  const accounts = useAccounts(api);
   if (foundTooOld(local, accounts)) {
     return <UpdatePrompt update={update} />;
   }
@@ -179,11 +180,12 @@ function UsageSections({
 export const UsageView = memo(function UsageView({
   api,
   visible,
+  prefetch,
   installedVersion,
   update,
 }: UsageViewProps): ReactElement {
-  const [seen, setSeen] = useState(visible);
-  if (visible && !seen) setSeen(true);
+  const [seen, setSeen] = useState(visible || prefetch);
+  if ((visible || prefetch) && !seen) setSeen(true);
   const [section, setSection] = useState<Section>(() => parseSection(readStored(SECTION_KEY)));
   const { probe, retry } = useUsageSupport(api, seen, installedVersion);
   const chooseSection = useCallback((next: Section) => {

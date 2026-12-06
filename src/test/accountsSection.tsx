@@ -13,7 +13,7 @@ export function AccountsSectionHost({
   readonly kind: AccountsKind;
   readonly visible?: boolean;
 }) {
-  const accounts = useAccounts(api, true);
+  const accounts = useAccounts(api);
   return <AccountsSection kind={kind} api={api} accounts={accounts} visible={visible} />;
 }
 
