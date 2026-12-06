@@ -1,4 +1,5 @@
 import { useId, type KeyboardEvent, type ReactElement } from 'react';
+import { AUTO_REFRESH_CHOICES, AUTO_REFRESH_LABELS, type AutoRefresh } from './autoRefresh';
 
 export const ACTION_CLASS =
   'shrink-0 rounded border border-neutral-300 px-2 py-0.5 text-xs disabled:opacity-50 dark:border-neutral-700';
@@ -14,7 +15,7 @@ export function arrowStep(key: string): number | undefined {
   return ARROW_STEP[key];
 }
 
-export function Choices<T extends string>({
+export function Choices<T extends string | number>({
   label,
   options,
   labels,
@@ -66,6 +67,24 @@ export function Choices<T extends string>({
         ))}
       </div>
     </div>
+  );
+}
+
+export function AutoRefreshChoices({
+  value,
+  onChange,
+}: {
+  readonly value: AutoRefresh;
+  readonly onChange: (every: AutoRefresh) => void;
+}): ReactElement {
+  return (
+    <Choices
+      label="Auto-refresh"
+      options={AUTO_REFRESH_CHOICES}
+      labels={AUTO_REFRESH_LABELS}
+      value={value}
+      onChange={onChange}
+    />
   );
 }
 

@@ -16,11 +16,10 @@ import {
   makeAccountOutcome,
   makeReport,
   makeResult,
-  makeUsageAccounts,
   makeDiagnostic,
 } from '../test/fixtures';
 import { settle } from '../test/settle';
-import { AccountsSectionHost, card } from '../test/accountsSection';
+import { AccountsSectionHost, card, providerNames, withAccounts } from '../test/accountsSection';
 import { shortcutHarness, type ShortcutHarness } from '../test/shortcuts';
 
 const ENV = makeAccount({
@@ -126,7 +125,7 @@ let harness: ShortcutHarness;
 let reports: Map<string, RemoteReport>;
 
 async function renderSection(accounts: Account[]) {
-  api.setDefault('usageAccounts', () => Promise.resolve(makeUsageAccounts(accounts)));
+  withAccounts(api, accounts);
   render(<AccountsSectionHost kind="token" api={api} />, { wrapper: harness.wrapper });
   await settle();
 }
@@ -379,16 +378,13 @@ describe('AccountsSection token account changes', () => {
     await renderSection([TEAM]);
     fireEvent.click(screen.getByRole('button', { name: 'Add key' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Add an account' }));
-    expect(dialog.getAllByRole('radio').map((radio) => radio.textContent)).toEqual([
-      'OpenRouter API key',
-      'OpenRouter management key',
-    ]);
+    expect(providerNames(dialog)).toEqual(['OpenRouter API key', 'OpenRouter management key']);
     expect(dialog.queryByLabelText(/^Management key/)).toBeNull();
     const added = { ...TEAM, id: 'fresh0000000001', label: 'Spare' };
     api.reply('addUsageAccount', makeAccountOutcome({ account: added }));
     fireEvent.change(dialog.getByLabelText('Label'), { target: { value: 'Spare' } });
     fireEvent.change(dialog.getByLabelText(/^API key/), { target: { value: 'sk-or-secret' } });
-    api.setDefault('usageAccounts', () => Promise.resolve(makeUsageAccounts([TEAM, added])));
+    withAccounts(api, [TEAM, added]);
     fireEvent.click(dialog.getByRole('button', { name: 'Add' }));
     await settle();
     expect(api.argsOf('addUsageAccount')).toEqual([

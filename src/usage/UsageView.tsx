@@ -1,4 +1,12 @@
-import { memo, useCallback, useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import type { CircusApi } from '../api/client';
 import { toCircusError, type CircusError } from '../api/types';
 import { errorDetail } from '../lib/text';
@@ -8,8 +16,9 @@ import { AccountsSection } from './AccountsSection';
 import { LocalSection } from './LocalSection';
 import { parseSection, SectionTabs, SECTIONS, type Section } from './SectionTabs';
 import { ACTION_CLASS, Details } from './controls';
-import { useAccounts, type AccountsView } from './useAccounts';
-import { useLocalUsage, type LocalUsage } from './useLocalUsage';
+import type { AccountsSnapshot } from './accountStore';
+import { useAccountStore } from './useAccountStore';
+import { useLocalUsage } from './useLocalUsage';
 
 const SECTION_KEY = 'circus.usage.section';
 
@@ -119,13 +128,8 @@ function isTooOld(error: CircusError | null | undefined): boolean {
   return error?.kind === 'rl_too_old';
 }
 
-function foundTooOld(local: LocalUsage, accounts: AccountsView): boolean {
-  return (
-    isTooOld(local.entry?.error) ||
-    isTooOld(accounts.snapshot.listError) ||
-    [...accounts.snapshot.cards.values()].some((card) => isTooOld(card.error))
-  );
-}
+const accountsTooOld = (snapshot: AccountsSnapshot): boolean =>
+  isTooOld(snapshot.listError) || [...snapshot.cards.values()].some((card) => isTooOld(card.error));
 
 interface UsageSectionsProps {
   readonly api: CircusApi;
@@ -143,8 +147,9 @@ function UsageSections({
   update,
 }: UsageSectionsProps): ReactElement {
   const local = useLocalUsage(api);
-  const accounts = useAccounts(api);
-  if (foundTooOld(local, accounts)) {
+  const store = useAccountStore(api);
+  const tooOld = useSyncExternalStore(store.subscribe, () => accountsTooOld(store.getSnapshot()));
+  if (tooOld || isTooOld(local.entry?.error)) {
     return <UpdatePrompt update={update} />;
   }
   return (
@@ -167,7 +172,7 @@ function UsageSections({
             <AccountsSection
               kind={candidate === 'Subscription' ? 'subscription' : 'token'}
               api={api}
-              accounts={accounts}
+              store={store}
               visible={visible}
             />
           )}

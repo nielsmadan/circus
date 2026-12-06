@@ -9,11 +9,16 @@ import {
   makeReport,
   makeResult,
   makeSubscriptionData,
-  makeUsageAccounts,
   makeDiagnostic,
 } from '../test/fixtures';
 import { settle } from '../test/settle';
-import { AccountsSectionHost, card } from '../test/accountsSection';
+import {
+  AccountsSectionHost,
+  card,
+  menu,
+  providerNames,
+  withAccounts,
+} from '../test/accountsSection';
 import { shortcutHarness, type ShortcutHarness } from '../test/shortcuts';
 import { FOCUS_CHECK_MS, NOW_TICK_MS } from './AccountsSection';
 
@@ -56,22 +61,13 @@ let api: FakeApi;
 let harness: ShortcutHarness;
 let reports: Map<string, RemoteReport>;
 
-function withAccounts(accounts: Account[]): void {
-  api.setDefault('usageAccounts', () => Promise.resolve(makeUsageAccounts(accounts)));
-}
-
 async function renderSection(accounts: Account[]) {
-  withAccounts(accounts);
+  withAccounts(api, accounts);
   const view = render(<AccountsSectionHost kind="subscription" api={api} />, {
     wrapper: harness.wrapper,
   });
   await settle();
   return view;
-}
-
-function menu(label: string, item: string): void {
-  fireEvent.click(within(card(label)).getByRole('button', { name: `Actions for ${label}` }));
-  fireEvent.click(screen.getByRole('menuitem', { name: item }));
 }
 
 beforeEach(async () => {
@@ -161,6 +157,7 @@ describe('AccountsSection subscription cards', () => {
     fireEvent.click(claude.getByRole('button', { name: 'Actions for Claude Code' }));
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
       'Refresh',
+      'Auto-refresh…',
       'Hide',
     ]);
   });
@@ -241,6 +238,7 @@ describe('AccountsSection subscription cards', () => {
     fireEvent.click(stranger.getByRole('button', { name: 'Actions for Cursor' }));
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
       'Refresh',
+      'Auto-refresh…',
       'Hide',
     ]);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Refresh' }));
@@ -302,7 +300,7 @@ describe('AccountsSection subscription Codex sign-in', () => {
       ),
     ).toBeInTheDocument();
 
-    withAccounts([{ ...WORK, signed_in: true }]);
+    withAccounts(api, [{ ...WORK, signed_in: true }]);
     reports.set(WORK.id, makeReport(WORK));
     fireEvent.click(work.getByRole('button', { name: 'Check sign-in' }));
     await settle();
@@ -315,7 +313,7 @@ describe('AccountsSection subscription Codex sign-in', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     vi.setSystemTime(new Date(Date.UTC(2026, 10, 28, 12)));
     await renderSection([WORK]);
-    withAccounts([{ ...WORK, signed_in: true }]);
+    withAccounts(api, [{ ...WORK, signed_in: true }]);
     act(() => {
       window.dispatchEvent(new Event('focus'));
       window.dispatchEvent(new Event('focus'));
@@ -360,11 +358,7 @@ describe('AccountsSection subscription account changes', () => {
   it('offers only subscription providers, with steps and a console button', async () => {
     await renderSection([CLAUDE]);
     const dialog = await openAdd();
-    expect(dialog.getAllByRole('radio').map((radio) => radio.textContent)).toEqual([
-      'Codex',
-      'Droid (Factory)',
-      'OpenCode Go',
-    ]);
+    expect(providerNames(dialog)).toEqual(['Codex', 'Droid (Factory)', 'OpenCode Go']);
     expect(
       dialog.getByText(
         'After you add it: Choose Sign in and a terminal window opens to sign in to Codex.',
@@ -397,7 +391,7 @@ describe('AccountsSection subscription account changes', () => {
     fireEvent.click(dialog.getByRole('radio', { name: 'Droid (Factory)' }));
     fireEvent.change(dialog.getByLabelText('Label'), { target: { value: ' Team ' } });
     fireEvent.change(dialog.getByLabelText('Factory API key'), { target: { value: 'fk-secret' } });
-    withAccounts([CLAUDE, added]);
+    withAccounts(api, [CLAUDE, added]);
     fireEvent.click(dialog.getByRole('button', { name: 'Add' }));
     await settle();
     expect(api.argsOf('addUsageAccount')).toEqual([
@@ -467,7 +461,7 @@ describe('AccountsSection subscription account changes', () => {
     api.reply('addUsageAccount', makeAccountOutcome({ account: WORK }));
     const dialog = await openAdd();
     fireEvent.change(dialog.getByLabelText('Label'), { target: { value: 'Work' } });
-    withAccounts([CLAUDE, WORK]);
+    withAccounts(api, [CLAUDE, WORK]);
     fireEvent.click(dialog.getByRole('button', { name: 'Add' }));
     await settle();
     expect(api.argsOf('addUsageAccount')).toEqual([
@@ -539,7 +533,7 @@ describe('AccountsSection subscription account changes', () => {
     fireEvent.click(dialog.getByRole('radio', { name: 'Droid (Factory)' }));
     fireEvent.change(dialog.getByLabelText('Label'), { target: { value: 'Team' } });
     fireEvent.change(dialog.getByLabelText('Factory API key'), { target: { value: 'fk-secret' } });
-    withAccounts([CLAUDE, FACTORY, added]);
+    withAccounts(api, [CLAUDE, FACTORY, added]);
     fireEvent.click(dialog.getByRole('button', { name: 'Add' }));
     await settle();
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -554,7 +548,7 @@ describe('AccountsSection subscription account changes', () => {
     expect(
       confirm.getByText('Circus deletes its key from the Keychain and stops showing its usage.'),
     ).toBeInTheDocument();
-    withAccounts([CLAUDE]);
+    withAccounts(api, [CLAUDE]);
     fireEvent.click(confirm.getByRole('button', { name: 'Remove' }));
     await settle();
     expect(api.argsOf('removeUsageAccount')).toEqual([[FACTORY.id]]);
@@ -570,7 +564,7 @@ describe('AccountsSection subscription account changes', () => {
       makeAccountOutcome({ status: 'refused', code: 'credential_store_failed', account: null }),
     );
     menu('Factory key', 'Remove');
-    withAccounts([]);
+    withAccounts(api, []);
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     await settle();
     expect(screen.queryAllByRole('article')).toEqual([]);
@@ -586,7 +580,7 @@ describe('AccountsSection subscription account changes', () => {
     const hidden = { ...CODEX, hidden: true };
     api.reply('removeUsageAccount', makeAccountOutcome({ account: hidden }));
     menu('Codex', 'Hide');
-    withAccounts([CLAUDE, hidden]);
+    withAccounts(api, [CLAUDE, hidden]);
     fireEvent.click(
       within(screen.getByRole('alertdialog', { name: 'Hide “Codex”?' })).getByRole('button', {
         name: 'Hide',
@@ -600,7 +594,7 @@ describe('AccountsSection subscription account changes', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Show hidden (1)' }));
     api.reply('unhideUsageAccount', makeAccountOutcome({ account: CODEX }));
-    withAccounts([CLAUDE, CODEX]);
+    withAccounts(api, [CLAUDE, CODEX]);
     const show = screen.getByRole('button', { name: 'Show Codex again' });
     show.focus();
     fireEvent.click(show);
@@ -648,7 +642,7 @@ describe('AccountsSection subscription failures and focus', () => {
       toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
     });
     vi.setSystemTime(new Date(Date.UTC(2026, 10, 28, 12)));
-    withAccounts([CLAUDE]);
+    withAccounts(api, [CLAUDE]);
     const tree = (visible: boolean) => (
       <AccountsSectionHost kind="subscription" api={api} visible={visible} />
     );
@@ -751,7 +745,7 @@ describe('AccountsSection subscription failures and focus', () => {
     await settle();
     const alert = within(screen.getByRole('alert'));
     expect(alert.getByText('Couldn’t load your accounts')).toBeInTheDocument();
-    withAccounts([CLAUDE]);
+    withAccounts(api, [CLAUDE]);
     fireEvent.click(alert.getByRole('button', { name: 'Retry' }));
     await settle();
     expect(card('Claude Code')).toBeInTheDocument();
@@ -789,7 +783,7 @@ describe('AccountsSection subscription failures and focus', () => {
     const hidden = { ...CODEX, hidden: true };
     api.reply('removeUsageAccount', makeAccountOutcome({ account: hidden }));
     menu('Codex', 'Hide');
-    withAccounts([CLAUDE, hidden]);
+    withAccounts(api, [CLAUDE, hidden]);
     fireEvent.click(
       within(screen.getByRole('alertdialog', { name: 'Hide “Codex”?' })).getByRole('button', {
         name: 'Hide',

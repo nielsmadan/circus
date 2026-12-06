@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { CircusApi } from '../api/client';
 import { toCircusError, type Account, type UsageAccountOutcome } from '../api/types';
 import { errorDetail, launchedText, quote } from '../lib/text';
@@ -11,6 +11,8 @@ import {
   type AccountStore,
 } from './accountStore';
 import { AddAccountDialog, ReplaceKeyDialog } from './AddAccountDialog';
+import { autoRefreshFor } from './autoRefresh';
+import { AutoRefreshDialog } from './AutoRefreshDialog';
 import {
   displayName,
   failureText,
@@ -21,7 +23,6 @@ import {
 } from './diagnostics';
 import { TokenCard } from './TokenCard';
 import { ACTION_CLASS, Details, ErrorBanner } from './controls';
-import type { AccountsView } from './useAccounts';
 
 export const NOW_TICK_MS = 30_000;
 export const FOCUS_CHECK_MS = 300;
@@ -44,7 +45,8 @@ const ADD_MORE: Readonly<Record<AccountsKind, string>> = {
 type Dialog =
   | { readonly kind: 'add' }
   | { readonly kind: 'replace'; readonly account: Account; readonly mode: KeyMode }
-  | { readonly kind: 'remove'; readonly account: Account };
+  | { readonly kind: 'remove'; readonly account: Account }
+  | { readonly kind: 'autoRefresh'; readonly account: Account };
 
 interface StatusNotice {
   readonly tone: 'info' | 'warning' | 'error';
@@ -245,6 +247,7 @@ function useAccountActions(
     onRemove: (account) => setDialog({ kind: 'remove', account }),
     onSignIn: signIn,
     onCheckSignIn: (account) => void store.checkSignIn(account.id),
+    onAutoRefresh: (account) => setDialog({ kind: 'autoRefresh', account }),
   };
 
   return {
@@ -293,17 +296,12 @@ function HiddenAccounts({
 export interface AccountsSectionProps {
   readonly kind: AccountsKind;
   readonly api: SectionApi;
-  readonly accounts: AccountsView;
+  readonly store: AccountStore;
   readonly visible: boolean;
 }
 
-export function AccountsSection({
-  kind,
-  api,
-  accounts,
-  visible,
-}: AccountsSectionProps): ReactElement {
-  const { store, snapshot } = accounts;
+export function AccountsSection({ kind, api, store, visible }: AccountsSectionProps): ReactElement {
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const nowMs = useNow(visible);
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const { rootRef, keepFocus } = useFocusKeeper();
@@ -371,6 +369,7 @@ export function AccountsSection({
               removing={act.removing.has(account.id)}
               providers={providers}
               nowMs={nowMs}
+              autoRefresh={autoRefreshFor(snapshot.chosenAutoRefresh, account.id)}
               actions={act.actions}
             />
           ))}
@@ -391,7 +390,7 @@ export function AccountsSection({
       {dialog?.kind === 'add' && (
         <AddAccountDialog
           providers={addable}
-          onAdd={(request) => act.clearingErrorOnOk(store.add(request))}
+          onAdd={(request, every) => act.clearingErrorOnOk(store.add(request, every))}
           onOpenConsole={api.openUrl}
           onSignIn={act.actions.onSignIn}
           onClose={act.closeDialog}
@@ -406,6 +405,14 @@ export function AccountsSection({
             act.clearingErrorOnOk(store.replaceKey({ id: dialog.account.id, secrets }))
           }
           onOpenConsole={api.openUrl}
+          onClose={act.closeDialog}
+        />
+      )}
+      {dialog?.kind === 'autoRefresh' && (
+        <AutoRefreshDialog
+          account={dialog.account}
+          initial={autoRefreshFor(snapshot.chosenAutoRefresh, dialog.account.id)}
+          onSave={(every) => store.setAutoRefresh(dialog.account.id, every)}
           onClose={act.closeDialog}
         />
       )}

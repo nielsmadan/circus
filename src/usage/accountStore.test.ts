@@ -49,6 +49,8 @@ let api: FakeApi;
 let store: AccountStore;
 let pending: Map<string, Deferred<RemoteReport>[]>;
 let requests: { account: string; mode: string | undefined }[];
+let stored: string | null;
+let clock: number;
 
 function storeOver(accounts: Account[], maxInFlight = 3): AccountStore {
   api.setDefault('usageAccounts', () => Promise.resolve(makeUsageAccounts(accounts)));
@@ -60,7 +62,11 @@ function storeOver(accounts: Account[], maxInFlight = 3): AccountStore {
       pending.set(account.id, [...(pending.get(account.id) ?? []), reply]);
       return reply.promise;
     },
-    maxInFlight,
+    {
+      maxInFlight,
+      storage: { read: () => stored, write: (raw) => (stored = raw) },
+      now: () => clock,
+    },
   );
 }
 
@@ -70,6 +76,8 @@ beforeEach(() => {
   api = createFakeApi();
   pending = new Map();
   requests = [];
+  stored = null;
+  clock = 0;
 });
 
 describe('createLimiter', () => {
@@ -203,7 +211,7 @@ describe('createAccountStore', () => {
       Promise.resolve(makeUsageAccounts([droid(9), droid(10)])),
     );
     await act(async () => {
-      await store.add({ provider: 'droid', label: 'Key 10', secrets: { api_key: 'fk-x' } });
+      await store.add({ provider: 'droid', label: 'Key 10', secrets: { api_key: 'fk-x' } }, 5);
     });
     await settle();
     expect(requests).toEqual([
@@ -311,5 +319,240 @@ describe('createAccountStore', () => {
       await settle();
     }
     expect(store.getSnapshot().signingIn).toEqual(new Set());
+  });
+});
+
+describe('auto-refresh', () => {
+  const MIN = 60_000;
+  const NOON = Date.parse('2026-11-28T12:00:00+00:00');
+
+  async function landedAt(accounts: Account[], fetchedAt: string): Promise<void> {
+    store = storeOver(accounts);
+    store.open();
+    await settle();
+    accounts.forEach((account) =>
+      pending.get(account.id)?.[0]?.resolve(reportAt(account, fetchedAt)),
+    );
+    await settle();
+  }
+
+  const refreshed = () =>
+    requests.filter((entry) => entry.mode === 'refresh').map((entry) => entry.account);
+
+  const tickAt = (ms: number) => {
+    clock = ms;
+    store.refreshDue();
+  };
+
+  it('refreshes each shown account whose report is older than its interval', async () => {
+    stored = JSON.stringify({ 'droid-2': 15 });
+    await landedAt([droid(1), droid(2), openRouter(1)], '2026-11-28T12:00:00+00:00');
+    tickAt(NOON + 5 * MIN - 1);
+    expect(refreshed()).toEqual([]);
+    tickAt(NOON + 5 * MIN);
+    expect(refreshed()).toEqual(['droid-1', 'openrouter-1']);
+    tickAt(NOON + 15 * MIN);
+    expect(refreshed()).toEqual(['droid-1', 'openrouter-1', 'droid-2']);
+  });
+
+  it('skips a hidden account', async () => {
+    await landedAt([droid(1), { ...droid(2), hidden: true }], '2026-11-28T11:00:00+00:00');
+    tickAt(NOON);
+    expect(refreshed()).toEqual(['droid-1']);
+  });
+
+  it('waits a full interval after a refresh that brought nothing newer', async () => {
+    await landedAt([droid(1)], '2026-11-28T11:00:00+00:00');
+    tickAt(NOON);
+    pending.get('droid-1')?.[1]?.resolve(reportAt(droid(1), '2026-11-28T11:00:00+00:00'));
+    await settle();
+    tickAt(NOON + 4 * MIN);
+    expect(refreshed()).toEqual(['droid-1']);
+    tickAt(NOON + 5 * MIN);
+    expect(refreshed()).toEqual(['droid-1', 'droid-1']);
+  });
+
+  it('counts a manual refresh as the latest attempt', async () => {
+    await landedAt([droid(1)], '2026-11-28T11:00:00+00:00');
+    clock = NOON;
+    store.refresh('droid-1');
+    pending.get('droid-1')?.[1]?.reject(new Error('offline'));
+    await settle();
+    tickAt(NOON + 4 * MIN);
+    expect(refreshed()).toEqual(['droid-1']);
+    tickAt(NOON + 5 * MIN);
+    expect(refreshed()).toEqual(['droid-1', 'droid-1']);
+  });
+
+  it('leaves an account alone while it is loading, off or signed out', async () => {
+    stored = JSON.stringify({ 'droid-2': 'off' });
+    store = storeOver([droid(1), droid(2), codexHome(false)]);
+    store.open();
+    await settle();
+    tickAt(NOON);
+    expect(refreshed()).toEqual([]);
+    pending.get('droid-1')?.[0]?.resolve(reportAt(droid(1), '2026-11-28T11:00:00+00:00'));
+    pending.get('droid-2')?.[0]?.resolve(reportAt(droid(2), '2026-11-28T11:00:00+00:00'));
+    pending
+      .get('codex-home')?.[0]
+      ?.resolve(reportAt(codexHome(false), '2026-11-28T11:00:00+00:00'));
+    await settle();
+    tickAt(NOON);
+    expect(refreshed()).toEqual(['droid-1']);
+  });
+
+  it('waits for a sign-in when the last report says the sign-in expired', async () => {
+    const expired = codexHome(true);
+    store = storeOver([expired, droid(1)]);
+    store.open();
+    await settle();
+    pending.get(expired.id)?.[0]?.resolve(
+      makeReport(expired, [
+        makeResult(expired, {
+          status: 'not_configured',
+          fetched_at: '2026-11-28T11:00:00+00:00',
+          data: null,
+          diagnostic: { code: 'not_signed_in', message: 'login rejected', retry_at: null },
+        }),
+      ]),
+    );
+    pending.get('droid-1')?.[0]?.resolve(reportAt(droid(1), '2026-11-28T11:00:00+00:00'));
+    await settle();
+    tickAt(NOON);
+    expect(refreshed()).toEqual(['droid-1']);
+  });
+
+  it('starts a manual refresh before queued background refreshes', async () => {
+    store = storeOver([1, 2, 3, 4, 5].map(droid), 1);
+    store.open();
+    await settle();
+    for (const n of [1, 2, 3, 4, 5]) {
+      pending.get(`droid-${n}`)?.[0]?.resolve(reportAt(droid(n), '2026-11-28T11:00:00+00:00'));
+      await settle();
+    }
+    tickAt(NOON);
+    store.refresh('droid-5');
+    pending.get('droid-1')?.[1]?.resolve(reportAt(droid(1), '2026-11-28T12:00:00+00:00'));
+    await settle();
+    expect(requests.at(-1)).toEqual({ account: 'droid-5', mode: 'refresh' });
+    pending.get('droid-5')?.[1]?.resolve(reportAt(droid(5), '2026-11-28T12:00:00+00:00'));
+    await settle();
+    expect(store.getSnapshot().loading.has('droid-5')).toBe(false);
+    expect(requests.at(-1)).toEqual({ account: 'droid-2', mode: 'refresh' });
+  });
+
+  it('starts a user refresh before the cached reads queued after a list read', async () => {
+    store = storeOver([droid(1), droid(2), droid(3)], 1);
+    store.open();
+    await settle();
+    store.refresh('droid-3');
+    pending.get('droid-1')?.[0]?.resolve(reportAt(droid(1), '2026-11-28T11:00:00+00:00'));
+    await settle();
+    expect(requests.at(-1)).toEqual({ account: 'droid-3', mode: 'refresh' });
+  });
+
+  it('turns a cached read still waiting for a slot into the refresh the user asked for', async () => {
+    store = storeOver([droid(1), droid(2)], 1);
+    store.open();
+    await settle();
+    store.refresh('droid-2');
+    pending.get('droid-1')?.[0]?.resolve(reportAt(droid(1), '2026-11-28T11:00:00+00:00'));
+    await settle();
+    expect(requests).toEqual([
+      { account: 'droid-1', mode: 'cached' },
+      { account: 'droid-2', mode: 'refresh' },
+    ]);
+  });
+
+  it('waits for a sign-in when the whole report says the sign-in expired', async () => {
+    const expired = codexHome(true);
+    store = storeOver([expired]);
+    store.open();
+    await settle();
+    pending.get(expired.id)?.[0]?.resolve({
+      ...reportAt(expired, '2026-11-28T11:00:00+00:00'),
+      diagnostic: { code: 'not_signed_in', message: 'login rejected', retry_at: null },
+    });
+    await settle();
+    tickAt(NOON);
+    expect(refreshed()).toEqual([]);
+  });
+
+  it('refreshes an account again on time after it was hidden and shown', async () => {
+    await landedAt([droid(1)], '2026-11-28T11:00:00+00:00');
+    tickAt(NOON);
+    pending.get('droid-1')?.[1]?.resolve(reportAt(droid(1), '2026-11-28T11:00:00+00:00'));
+    await settle();
+    api.setDefault('usageAccounts', () =>
+      Promise.resolve(makeUsageAccounts([{ ...droid(1), hidden: true }])),
+    );
+    await act(async () => store.reload());
+    api.setDefault('usageAccounts', () => Promise.resolve(makeUsageAccounts([droid(1)])));
+    await act(async () => store.reload());
+    pending.get('droid-1')?.[2]?.resolve(reportAt(droid(1), '2026-11-28T11:00:00+00:00'));
+    await settle();
+    tickAt(NOON + MIN);
+    expect(refreshed()).toEqual(['droid-1', 'droid-1']);
+  });
+
+  it('saves a chosen interval and forgets it when the account is removed', async () => {
+    await landedAt([droid(1)], '2026-11-28T12:00:00+00:00');
+    store.setAutoRefresh('droid-1', 30);
+    expect(store.getSnapshot().chosenAutoRefresh.get('droid-1')).toBe(30);
+    expect(JSON.parse(stored ?? '')).toEqual({ 'droid-1': 30 });
+    api.defer('usageAccounts');
+    api.reply('removeUsageAccount', makeAccountOutcome({ account: null }));
+    await act(async () => void (await store.remove('droid-1')));
+    expect(JSON.parse(stored ?? '')).toEqual({});
+  });
+
+  it('forgets the interval when the account turns out to be gone already', async () => {
+    await landedAt([droid(1)], '2026-11-28T12:00:00+00:00');
+    store.setAutoRefresh('droid-1', 30);
+    api.defer('usageAccounts');
+    api.reply(
+      'removeUsageAccount',
+      makeAccountOutcome({ status: 'refused', code: 'unknown_account', account: null }),
+    );
+    await act(async () => void (await store.remove('droid-1')));
+    expect(JSON.parse(stored ?? '')).toEqual({});
+  });
+
+  it('keeps the interval of an account that drops out of one list read', async () => {
+    stored = JSON.stringify({ 'droid-1': 30, 'droid-2': 60 });
+    await landedAt([droid(1), droid(2)], '2026-11-28T12:00:00+00:00');
+    api.setDefault('usageAccounts', () => Promise.resolve(makeUsageAccounts([droid(2)])));
+    await act(async () => store.reload());
+    api.setDefault('usageAccounts', () => Promise.resolve(makeUsageAccounts([droid(1), droid(2)])));
+    await act(async () => store.reload());
+    expect(store.getSnapshot().chosenAutoRefresh.get('droid-1')).toBe(30);
+  });
+
+  it('keeps the interval of a detected account it only hides', async () => {
+    const claude = makeAccount({ id: 'claude-1', provider: 'claude' });
+    await landedAt([claude], '2026-11-28T12:00:00+00:00');
+    store.setAutoRefresh(claude.id, 60);
+    api.reply('removeUsageAccount', makeAccountOutcome({ account: { ...claude, hidden: true } }));
+    api.setDefault('usageAccounts', () =>
+      Promise.resolve(makeUsageAccounts([{ ...claude, hidden: true }])),
+    );
+    await act(async () => void (await store.remove(claude.id)));
+    await settle();
+    expect(JSON.parse(stored ?? '')).toEqual({ 'claude-1': 60 });
+  });
+
+  it('saves the interval chosen while adding an account', async () => {
+    await landedAt([], '2026-11-28T12:00:00+00:00');
+    const added = droid(7);
+    api.reply('addUsageAccount', makeAccountOutcome({ account: added }));
+    api.setDefault('usageAccounts', () => Promise.resolve(makeUsageAccounts([added])));
+    await act(
+      async () =>
+        void (await store.add(
+          { provider: 'droid', label: 'Key 7', secrets: { api_key: 'k' } },
+          15,
+        )),
+    );
+    expect(store.getSnapshot().chosenAutoRefresh.get(added.id)).toBe(15);
   });
 });

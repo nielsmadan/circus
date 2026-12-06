@@ -329,7 +329,7 @@ function ProblemText({ problem }: { readonly problem: Problem }): ReactElement {
 }
 
 export function TokenCard(props: AccountCardProps): ReactElement {
-  const { account, entry, loading, providers, nowMs, actions, removing } = props;
+  const { account, entry, loading, providers, nowMs, autoRefresh, actions, removing } = props;
   if (!isKnownAccount(account)) return <NeutralCard {...props} />;
   const model = tokenCardModel(account, entry?.report ?? null, nowMs);
 
@@ -369,6 +369,7 @@ export function TokenCard(props: AccountCardProps): ReactElement {
         loading={loading}
         refreshing={loading && entry !== null}
         nowMs={nowMs}
+        autoRefresh={autoRefresh}
       />
     </article>
   );

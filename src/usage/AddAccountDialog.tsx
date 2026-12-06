@@ -1,12 +1,4 @@
-import {
-  useRef,
-  useState,
-  type FormEvent,
-  type ReactElement,
-  type ReactNode,
-  type RefObject,
-} from 'react';
-import { useShortcutContext } from '@shortcutkit/react';
+import { useRef, useState, type FormEvent, type ReactElement, type RefObject } from 'react';
 import {
   isKnownProvider,
   toCircusError,
@@ -18,8 +10,6 @@ import {
   type UsageAccountOutcome,
 } from '../api/types';
 import { errorDetail, quote } from '../lib/text';
-import { accountDialogContext } from '../shortcuts/contexts';
-import { Modal } from '../ui/Modal';
 import {
   failureText,
   isValidLabel,
@@ -29,7 +19,9 @@ import {
   type AccountVerb,
   type KeyMode,
 } from './diagnostics';
-import { ACTION_CLASS, Choices, Details } from './controls';
+import { DialogActions, DialogFrame, PRIMARY_CLASS, SECONDARY_CLASS } from './accountDialog';
+import { DEFAULT_AUTO_REFRESH, type AutoRefresh } from './autoRefresh';
+import { ACTION_CLASS, AutoRefreshChoices, Choices, Details } from './controls';
 
 interface DialogProblem {
   readonly text: string;
@@ -41,8 +33,6 @@ type Secrets = Readonly<Record<string, string>>;
 
 const INPUT_CLASS =
   'mt-1 block w-full rounded border border-neutral-300 bg-transparent px-2 py-1 text-sm dark:border-neutral-700';
-const PRIMARY_CLASS = 'rounded bg-blue-600 px-3 py-1 text-sm text-white disabled:opacity-40';
-const SECONDARY_CLASS = 'rounded px-3 py-1 text-sm';
 const FALLBACK_FIELDS: readonly SetupField[] = [
   { name: 'api_key', label: 'API key', optional: false },
 ];
@@ -216,60 +206,6 @@ const filled = (values: Secrets, fields: readonly SetupField[]) =>
       .filter(([, value]) => value !== ''),
   );
 
-function DialogFrame({
-  title,
-  initialFocus,
-  onClose,
-  children,
-}: {
-  readonly title: string;
-  readonly initialFocus?: RefObject<HTMLElement | null> | undefined;
-  readonly onClose: () => void;
-  readonly children: ReactNode;
-}): ReactElement {
-  useShortcutContext(accountDialogContext, () => onClose());
-  return (
-    <Modal
-      labelledBy="account-dialog-title"
-      panelClassName="w-[30rem] max-w-[calc(100vw-2rem)]"
-      {...(initialFocus === undefined ? {} : { initialFocus })}
-    >
-      <h2 id="account-dialog-title" className="mb-3 text-base font-medium">
-        {title}
-      </h2>
-      {children}
-    </Modal>
-  );
-}
-
-function DialogActions({
-  busy,
-  ready,
-  label,
-  onCancel,
-}: {
-  readonly busy: boolean;
-  readonly ready: boolean;
-  readonly label: string;
-  readonly onCancel: () => void;
-}): ReactElement {
-  return (
-    <div className="flex justify-end gap-2">
-      <button
-        type="button"
-        disabled={busy}
-        onClick={onCancel}
-        className={`${SECONDARY_CLASS} disabled:opacity-40`}
-      >
-        Cancel
-      </button>
-      <button type="submit" disabled={!ready || busy} className={PRIMARY_CLASS}>
-        {label}
-      </button>
-    </div>
-  );
-}
-
 function useKeyForm(verb: AccountVerb, providerName: string) {
   const [values, setValues] = useState<Secrets>({});
   const [busy, setBusy] = useState(false);
@@ -313,7 +249,10 @@ function useKeyForm(verb: AccountVerb, providerName: string) {
 
 export interface AddAccountDialogProps {
   readonly providers: readonly ProviderSetup[];
-  readonly onAdd: (request: UsageAccountAddRequest) => Promise<UsageAccountOutcome>;
+  readonly onAdd: (
+    request: UsageAccountAddRequest,
+    every: AutoRefresh,
+  ) => Promise<UsageAccountOutcome>;
   readonly onOpenConsole: OpenConsole;
   readonly onSignIn: (account: Account) => void;
   readonly onClose: () => void;
@@ -324,6 +263,7 @@ export function AddAccountDialog(props: AddAccountDialogProps): ReactElement {
   const choices = addChoices(providers);
   const [choiceId, setChoiceId] = useState(choices[0]?.id ?? '');
   const [label, setLabel] = useState('');
+  const [autoRefresh, setAutoRefresh] = useState<AutoRefresh>(DEFAULT_AUTO_REFRESH);
   const [added, setAdded] = useState<Account | null>(null);
   const labelRef = useRef<HTMLInputElement>(null);
   const choice = choices.find((candidate) => candidate.id === choiceId) ?? null;
@@ -396,7 +336,7 @@ export function AddAccountDialog(props: AddAccountDialogProps): ReactElement {
       return;
     }
     void form.run(
-      () => onAdd({ provider: setup.provider, label: trimmed, secrets }),
+      () => onAdd({ provider: setup.provider, label: trimmed, secrets }, autoRefresh),
       (outcome) => {
         if (outcome.account !== null && outcome.account.credential === 'codex_home') {
           setAdded(outcome.account);
@@ -438,6 +378,7 @@ export function AddAccountDialog(props: AddAccountDialogProps): ReactElement {
           allOptional={false}
           onChange={form.setValue}
         />
+        <AutoRefreshChoices value={autoRefresh} onChange={setAutoRefresh} />
         {form.problem !== null && <ProblemNote problem={form.problem} />}
         <DialogActions
           busy={form.busy}

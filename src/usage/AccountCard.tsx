@@ -10,6 +10,7 @@ import type {
 } from '../api/types';
 import { errorDetail } from '../lib/text';
 import type { CardEntry } from './accountStore';
+import { autoRefreshNote, type AutoRefresh } from './autoRefresh';
 import {
   canReplaceKey,
   clampPercent,
@@ -36,6 +37,7 @@ export interface CardActions {
   readonly onRemove: (account: Account) => void;
   readonly onSignIn: (account: Account) => void;
   readonly onCheckSignIn: (account: Account) => void;
+  readonly onAutoRefresh: (account: Account) => void;
 }
 
 export interface AccountCardProps {
@@ -45,6 +47,7 @@ export interface AccountCardProps {
   readonly removing: boolean;
   readonly providers: readonly ProviderSetup[];
   readonly nowMs: number;
+  readonly autoRefresh: AutoRefresh;
   readonly actions: CardActions;
 }
 
@@ -261,6 +264,7 @@ function menuItems(account: Account, actions: CardActions): MenuItem[] {
     ...(canReplaceKey(account)
       ? [{ label: 'Replace key', onSelect: () => actions.onReplaceKey(account, 'replace') }]
       : []),
+    { label: 'Auto-refresh…', onSelect: () => actions.onAutoRefresh(account) },
     {
       label: account.origin === 'detected' ? 'Hide' : 'Remove',
       onSelect: () => actions.onRemove(account),
@@ -315,17 +319,23 @@ export function CardFooter({
   loading,
   refreshing,
   nowMs,
+  autoRefresh,
 }: {
   readonly fetchedAt: string | number | null;
   readonly stale: boolean;
   readonly loading: boolean;
   readonly refreshing: boolean;
   readonly nowMs: number;
+  readonly autoRefresh: AutoRefresh;
 }): ReactElement | null {
   if (fetchedAt === null && !loading) return null;
   return (
     <p className="mt-auto flex flex-wrap items-center gap-x-2 text-xs opacity-60">
-      {fetchedAt !== null && <span>As of {momentText(fetchedAt, nowMs)}</span>}
+      {fetchedAt !== null && (
+        <span>
+          As of {momentText(fetchedAt, nowMs)} · {autoRefreshNote(autoRefresh)}
+        </span>
+      )}
       {stale && (
         <span className="rounded bg-amber-500/15 px-1 text-amber-800 dark:text-amber-300">
           Out of date
@@ -342,7 +352,7 @@ export function NeutralCard({
   loading,
   actions,
   removing,
-}: Omit<AccountCardProps, 'providers' | 'nowMs'>): ReactElement {
+}: Omit<AccountCardProps, 'providers' | 'nowMs' | 'autoRefresh'>): ReactElement {
   const result = entry?.report?.results[0] ?? null;
   const diagnostic = entry?.report?.diagnostic ?? result?.diagnostic ?? null;
   const status = entry?.report?.diagnostic?.code ?? result?.status ?? null;
@@ -364,7 +374,7 @@ export function NeutralCard({
 }
 
 export function AccountCard(props: AccountCardProps): ReactElement {
-  const { account, entry, loading, providers, nowMs, actions, removing } = props;
+  const { account, entry, loading, providers, nowMs, autoRefresh, actions, removing } = props;
   if (!isKnownAccount(account)) return <NeutralCard {...props} />;
   const result = entry?.report?.results[0] ?? null;
   const data = subscriptionData(result?.data ?? null);
@@ -411,6 +421,7 @@ export function AccountCard(props: AccountCardProps): ReactElement {
         loading={loading}
         refreshing={loading && entry !== null}
         nowMs={nowMs}
+        autoRefresh={autoRefresh}
       />
     </article>
   );
