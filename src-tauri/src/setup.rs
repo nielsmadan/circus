@@ -44,7 +44,7 @@ pub fn manifest() -> &'static Manifest {
     MANIFEST.get_or_init(|| serde_json::from_str(MANIFEST_JSON).expect("ringleader.json is valid"))
 }
 
-pub const USAGE_MINIMUM: &str = "0.5.0.dev0";
+pub const USAGE_MINIMUM: &str = "0.6.0.dev0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Version {
@@ -784,14 +784,13 @@ mod tests {
     }
 
     #[test]
-    fn usage_needs_the_dev_release_of_0_5_0_or_later() {
+    fn usage_needs_the_dev_release_of_0_6_0_or_later() {
         assert!(!usage_supported(None));
-        assert!(!usage_supported(parse_version("rl 0.2.0")));
-        assert!(!usage_supported(parse_version("rl 0.3.0")));
         assert!(!usage_supported(parse_version("rl 0.4.0")));
-        assert!(!usage_supported(parse_version("rl 0.4.99")));
-        assert!(usage_supported(parse_version("rl 0.5.0.dev0")));
-        assert!(usage_supported(parse_version("rl 0.5.0")));
+        assert!(!usage_supported(parse_version("rl 0.5.0")));
+        assert!(!usage_supported(parse_version("rl 0.5.99")));
+        assert!(usage_supported(parse_version("rl 0.6.0.dev0")));
+        assert!(usage_supported(parse_version("rl 0.6.0")));
         assert!(usage_supported(parse_version("rl 1.0.0")));
     }
 
@@ -867,8 +866,8 @@ mod tests {
         let shown = |latest: &str| {
             status(None, None, InstallPolicy::Allowed, &with_latest(latest)).latest_supports_usage
         };
-        assert!(!shown("0.4.0"));
-        assert!(shown("0.5.0"));
+        assert!(!shown("0.5.0"));
+        assert!(shown("0.6.0"));
     }
 
     #[test]

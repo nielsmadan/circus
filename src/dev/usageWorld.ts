@@ -597,6 +597,7 @@ export function tokenReport(
 
 const LOCAL_GROUPS: Record<Exclude<UsageGrouping, 'day'>, readonly string[]> = {
   project: ['circus', 'ringleader', 'notes', 'dotfiles'],
+  repo: ['github.com/acme/circus', 'github.com/acme/ringleader', '/Users/sam/notes'],
   model: ['claude-sonnet-5.5', 'gpt-5.5', 'claude-haiku-4.5'],
   session: ['claude-code:7f3a', 'codex:b21c', 'claude-code:09de', 'droid:4a77', 'codex:e5d1'],
   source: LOCAL_SOURCES,

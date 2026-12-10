@@ -433,7 +433,7 @@ export function toCircusError(value: unknown): CircusError {
 
 export type Open<T extends string> = T | (string & {});
 
-export type UsageGrouping = 'project' | 'model' | 'day' | 'session' | 'source';
+export type UsageGrouping = 'project' | 'repo' | 'model' | 'day' | 'session' | 'source';
 export type ReportMode = 'cached' | 'default' | 'refresh';
 export type TokenReport = 'all' | 'key' | 'activity' | 'credits';
 

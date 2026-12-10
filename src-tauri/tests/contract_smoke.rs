@@ -309,6 +309,15 @@ fn usage_json_contract_against_the_sandbox_world() {
     );
     assert_eq!(by_day["since"], "2000-01-01", "{by_day}");
     assert_eq!(by_day["by"], "day", "{by_day}");
+    let by_repo = json(
+        &rl.usage_local(&UsageLocalRequest {
+            since: None,
+            by: UsageGrouping::Repo,
+        })
+        .expect("local by repo"),
+    );
+    assert_eq!(by_repo["by"], "repo", "{by_repo}");
+    assert!(by_repo["rows"].is_array(), "{by_repo}");
 
     let listed = accounts(&rl, false);
     let claude = account_with(&listed, "claude", "detected");

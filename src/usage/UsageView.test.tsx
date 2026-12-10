@@ -158,6 +158,8 @@ describe('UsageView', () => {
     await settle();
     choose('Group by', 'Model');
     await settle();
+    choose('Group by', 'Repo');
+    await settle();
     choose('Group by', 'Directory');
     await settle();
     expect(api.argsOf('usageLocal').map(([request]) => request)).toEqual([
@@ -166,6 +168,7 @@ describe('UsageView', () => {
       { since: '2026-10-30', by: 'source' },
       { since: null, by: 'source' },
       { since: null, by: 'model' },
+      { since: null, by: 'repo' },
       { since: null, by: 'project' },
     ]);
   });

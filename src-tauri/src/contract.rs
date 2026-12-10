@@ -69,6 +69,7 @@ pub struct ResumeRequest {
 #[serde(rename_all = "snake_case")]
 pub enum UsageGrouping {
     Project,
+    Repo,
     Model,
     Day,
     Session,
@@ -79,6 +80,7 @@ impl UsageGrouping {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Project => "project",
+            Self::Repo => "repo",
             Self::Model => "model",
             Self::Day => "day",
             Self::Session => "session",
@@ -270,6 +272,9 @@ mod tests {
         let all: UsageLocalRequest =
             serde_json::from_value(json!({"since": null, "by": "source"})).expect("all");
         assert_eq!(all.since, None);
+        let repo: UsageLocalRequest =
+            serde_json::from_value(json!({"since": null, "by": "repo"})).expect("repo");
+        assert_eq!(repo.by, UsageGrouping::Repo);
 
         let subscription: UsageSubscriptionRequest =
             serde_json::from_value(json!({"account": "codex-1", "mode": "cached"}))

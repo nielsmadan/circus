@@ -8,6 +8,7 @@ export type LocalPeriod = (typeof PERIODS)[number];
 export type LocalGroup = Exclude<UsageGrouping, 'session'>;
 export const GROUPS = [
   'project',
+  'repo',
   'model',
   'day',
   'source',
@@ -39,6 +40,7 @@ export const PERIOD_LABELS: Readonly<Record<LocalPeriod, string>> = {
 
 export const GROUP_LABELS: Readonly<Record<LocalGroup, string>> = {
   project: 'Directory',
+  repo: 'Repo',
   model: 'Model',
   day: 'Day',
   source: 'Agent',

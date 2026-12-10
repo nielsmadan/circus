@@ -402,6 +402,10 @@ mod tests {
             usage_local_args(&local_req(None, UsageGrouping::Source)).expect("args"),
             strings(&["usage", "local", "--json", "--all", "--by=source"])
         );
+        assert_eq!(
+            usage_local_args(&local_req(None, UsageGrouping::Repo)).expect("args"),
+            strings(&["usage", "local", "--json", "--all", "--by=repo"])
+        );
         for since in ["2026-1-21", "--all", "2026-11-21T00", "", "2026/11/21"] {
             assert_eq!(
                 kind_of(usage_local_args(&local_req(
