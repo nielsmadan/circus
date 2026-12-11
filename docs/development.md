@@ -4,7 +4,7 @@
 
 `just setup` installs dependencies (`pnpm install --frozen-lockfile`), the lefthook git hooks, and runs `just doctor`. The doctor checks Node 24, pnpm, cargo, rustup components, lefthook, just, the installed core, DOM and React source entries in `node_modules/@shortcutkit`, git hooks, `uv`, `jq`, `gh` and `curtains` (warnings), the pinned ringleader version and the golden documents (warning only).
 
-`just check` is the gate: prettier, eslint, tsc, vitest, vite build, `cargo fmt --check`, clippy `-D warnings`, cargo test, `just test-scripts` (sandbox environment and screenshot capture tests), and `manifest-check` (`ringleader.json` agrees with the pin in `scripts/pins.json`). CI runs the same recipe.
+`just check` is the gate: prettier, eslint, tsc, vitest, vite build, `cargo fmt --check`, clippy `-D warnings`, cargo test, `just test-scripts` (sandbox environment, screenshot capture and design catalog tests), `manifest-check` (`ringleader.json` agrees with the pin in `scripts/pins.json`), and `catalog-check` (Storybook build and `design/catalog.json` validation). CI runs the same recipe.
 
 ShortcutKit is installed directly from GitHub using Git subdirectory dependencies in `package.json`, all pinned to the same full commit. `pnpm-lock.yaml` records the revision and archive integrity for local and CI installs. The pinned revision ships TypeScript sources without built `dist/` files, so `vite.config.ts` aliases and `tsconfig.json` paths target each installed `src/index.ts`. TypeScript also includes core’s ambient timer declarations from `src/globals.d.ts`. Vite compiles the packages as part of Circus and deduplicates the shared runtimes. Both doctor commands verify the source entries. To upgrade, change all three Git pins together, regenerate the lockfile with `pnpm install`, and run `just check`.
 
@@ -53,6 +53,10 @@ QA each Inbox behavior in the harness:
 - ⌘K palette and its commands, and ⌘1–⌘4 destinations. Leave the queue for Overview or Usage and verify its query, marks and scroll survive the return.
 - Usage (⌘4) has Local periods, grouping and UTC charts, per-account Refresh, stale and diagnostic cards, and hidden accounts. Set a card to 1 min under ⋯ → Auto-refresh… and watch its "As of" time advance without clicking, also while another destination is shown; pick an interval in the "+" dialog and check the new card's footer. The fake Droid account is rate-limited on every fetch, so its retries show "Out of date". Exercise the add, edit and remove flows and Codex sign-in dry run. Verify Usage retains its section, period and report across navigation and resizing.
 - `window.circusFake.requestClose()` with one pending decision: overlay, "Discard unsent".
+
+### Design catalog
+
+`just storybook` serves every screen and state over the same fake world, with a theme toolbar and the capture viewports. See [`design/workbench.md`](design/workbench.md).
 
 ### Screenshot replay
 

@@ -31,6 +31,7 @@ export default [
       'src-tauri/gen/**',
       '.local/**',
       '.claude/**',
+      'storybook-static/**',
     ],
   },
 ];

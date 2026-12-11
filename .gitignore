@@ -18,3 +18,4 @@ src-tauri/gen/schemas/
 /.agents/skills/review-rust/
 /.claude/skills/review-typescript/
 /.agents/skills/review-typescript/
+storybook-static/

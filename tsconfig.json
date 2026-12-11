@@ -19,8 +19,9 @@
     "paths": {
       "@shortcutkit/core": ["./node_modules/@shortcutkit/core/src/index.ts"],
       "@shortcutkit/dom": ["./node_modules/@shortcutkit/dom/src/index.ts"],
-      "@shortcutkit/react": ["./node_modules/@shortcutkit/react/src/index.ts"]
+      "@shortcutkit/react": ["./node_modules/@shortcutkit/react/src/index.ts"],
+      "@storybook/react-vite": ["./.storybook/react-vite.d.ts"]
     }
   },
-  "include": ["src", "node_modules/@shortcutkit/core/src/globals.d.ts"]
+  "include": ["src", ".storybook/preview.tsx", "node_modules/@shortcutkit/core/src/globals.d.ts"]
 }

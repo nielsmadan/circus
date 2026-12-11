@@ -6,3 +6,4 @@ pnpm-lock.yaml
 src/test/golden
 docs/plans
 scripts/pins.json
+storybook-static

@@ -1,0 +1,241 @@
+{
+  "version": 1,
+  "surfaces": [
+    {
+      "id": "screen.inbox",
+      "title": "Inbox workspace: rail, queue and reader",
+      "status": "covered",
+      "sources": [
+        "src/App.tsx",
+        "src/WorkspaceNavigation.tsx",
+        "src/inbox/InboxView.tsx",
+        "src/inbox/SessionList.tsx",
+        "src/inbox/ReadingPane.tsx",
+        "src/inbox/SessionActions.tsx",
+        "src/inbox/Sidebar.tsx",
+        "src/inbox/SearchBox.tsx",
+        "src/inbox/TimeFilter.tsx",
+        "src/inbox/StatusBar.tsx",
+        "src/inbox/Banners.tsx",
+        "src/index.css"
+      ],
+      "stories": [
+        "screens-inbox--populated",
+        "screens-inbox--compact",
+        "screens-inbox--loading",
+        "screens-inbox--load-error",
+        "screens-inbox--empty",
+        "screens-inbox--long-content"
+      ]
+    },
+    {
+      "id": "component.conversation",
+      "title": "Reader conversation",
+      "status": "covered",
+      "sources": ["src/inbox/Conversation.tsx"],
+      "stories": [
+        "screens-inbox--conversation-truncated",
+        "screens-inbox--conversation-error",
+        "screens-inbox--conversation-unavailable"
+      ]
+    },
+    {
+      "id": "drawer.navigation",
+      "title": "Compact navigation drawer",
+      "status": "covered",
+      "sources": ["src/inbox/InboxView.tsx", "src/WorkspaceNavigation.tsx"],
+      "stories": ["screens-inbox--navigation-drawer"]
+    },
+    {
+      "id": "toast.decision",
+      "title": "Decision toast with undo",
+      "status": "covered",
+      "sources": ["src/inbox/Toasts.tsx", "src/inbox/messages.ts"],
+      "stories": ["screens-inbox--decision-with-undo"]
+    },
+    {
+      "id": "dialog.confirm",
+      "title": "Confirmation dialog",
+      "status": "covered",
+      "sources": ["src/ui/ConfirmDialog.tsx", "src/ui/Modal.tsx", "src/inbox/messages.ts"],
+      "stories": [
+        "screens-inbox--confirm-batch-archive",
+        "components-confirmdialog--archive",
+        "components-confirmdialog--harvest",
+        "components-confirmdialog--delete"
+      ]
+    },
+    {
+      "id": "dialog.snooze",
+      "title": "Snooze dialog",
+      "status": "covered",
+      "sources": ["src/snooze/SnoozeDialog.tsx"],
+      "stories": ["screens-inbox--snooze-dialog"]
+    },
+    {
+      "id": "dialog.agent-picker",
+      "title": "Triage agent picker",
+      "status": "covered",
+      "sources": ["src/inbox/AgentPicker.tsx"],
+      "stories": ["screens-inbox--agent-picker"]
+    },
+    {
+      "id": "dialog.command-palette",
+      "title": "Command palette",
+      "status": "covered",
+      "sources": ["src/palette/CommandPalette.tsx"],
+      "stories": ["screens-inbox--command-palette"]
+    },
+    {
+      "id": "overlay.finishing",
+      "title": "Finishing changes overlay on quit",
+      "status": "covered",
+      "sources": ["src/inbox/FinishingOverlay.tsx"],
+      "stories": ["screens-inbox--finishing-overlay"]
+    },
+    {
+      "id": "screen.overview",
+      "title": "Overview",
+      "status": "covered",
+      "sources": ["src/inbox/Overview.tsx", "src/inbox/NextSteps.tsx", "src/inbox/HomeLists.tsx"],
+      "stories": [
+        "screens-workspace--overview",
+        "screens-workspace--overview-without-summary",
+        "screens-workspace--overview-legacy-list"
+      ]
+    },
+    {
+      "id": "screen.snoozed",
+      "title": "Snoozed queue",
+      "status": "covered",
+      "sources": ["src/inbox/InboxView.tsx", "src/inbox/SessionList.tsx"],
+      "stories": ["screens-workspace--snoozed"]
+    },
+    {
+      "id": "screen.kept",
+      "title": "Kept queue",
+      "status": "covered",
+      "sources": ["src/inbox/InboxView.tsx", "src/inbox/SessionList.tsx"],
+      "stories": ["screens-workspace--kept"]
+    },
+    {
+      "id": "screen.placeholder",
+      "title": "Archive and Harvests placeholders",
+      "status": "covered",
+      "sources": ["src/App.tsx"],
+      "stories": ["screens-workspace--placeholder"]
+    },
+    {
+      "id": "screen.usage.local",
+      "title": "Usage: Local",
+      "status": "covered",
+      "sources": [
+        "src/usage/UsageView.tsx",
+        "src/usage/SectionTabs.tsx",
+        "src/usage/LocalSection.tsx",
+        "src/usage/controls.tsx"
+      ],
+      "stories": ["screens-usage--local"]
+    },
+    {
+      "id": "screen.usage.subscription",
+      "title": "Usage: Subscription accounts",
+      "status": "covered",
+      "sources": ["src/usage/AccountsSection.tsx", "src/usage/AccountCard.tsx"],
+      "stories": ["screens-usage--subscription"]
+    },
+    {
+      "id": "screen.usage.token",
+      "title": "Usage: Token accounts",
+      "status": "covered",
+      "sources": ["src/usage/AccountsSection.tsx", "src/usage/TokenCard.tsx"],
+      "stories": ["screens-usage--token"]
+    },
+    {
+      "id": "dialog.usage.add-account",
+      "title": "Add a usage account or key",
+      "status": "covered",
+      "sources": ["src/usage/AddAccountDialog.tsx"],
+      "stories": ["screens-usage--add-key-dialog"]
+    },
+    {
+      "id": "screen.setup",
+      "title": "Setup and required update",
+      "status": "covered",
+      "sources": ["src/setup/SetupScreen.tsx"],
+      "stories": ["screens-setup--first-run", "screens-setup--update-required"]
+    },
+    {
+      "id": "banner.update",
+      "title": "Optional update banner",
+      "status": "covered",
+      "sources": ["src/setup/UpdateBanner.tsx"],
+      "stories": [
+        "screens-setup--update-offered",
+        "components-updatebanner--offered",
+        "components-updatebanner--updating",
+        "components-updatebanner--failed"
+      ]
+    },
+    {
+      "id": "state.sidebar.groupings",
+      "title": "Rail groupings by folder, tree and date",
+      "status": "uncovered",
+      "sources": [
+        "src/inbox/Sidebar.tsx",
+        "src/inbox/FolderTree.tsx",
+        "src/inbox/sidebarGroups.ts"
+      ],
+      "stories": [],
+      "reason": "Only the default Repos grouping has a story; the others need a play step that changes the grouping select."
+    },
+    {
+      "id": "state.reader.more",
+      "title": "Reader More disclosure",
+      "status": "uncovered",
+      "sources": ["src/inbox/SessionActions.tsx"],
+      "stories": [],
+      "reason": "Not storied yet; open More on the populated story."
+    },
+    {
+      "id": "state.reader.stale-tail",
+      "title": "Reader showing an out-of-date conversation",
+      "status": "uncovered",
+      "sources": ["src/inbox/Conversation.tsx", "src/inbox/useTails.ts"],
+      "stories": [],
+      "reason": "The visual fixture's stale scene holds the tail only until the selection moves; use VITE_FAKE_FIXTURE=visual with ?scene=stale."
+    },
+    {
+      "id": "dialog.usage.replace-key",
+      "title": "Replace a usage key",
+      "status": "uncovered",
+      "sources": ["src/usage/AddAccountDialog.tsx"],
+      "stories": [],
+      "reason": "Reached from an account card menu; not storied yet."
+    },
+    {
+      "id": "state.usage.update-needed",
+      "title": "Usage needs an update notice",
+      "status": "uncovered",
+      "sources": ["src/usage/UsageView.tsx"],
+      "stories": [],
+      "reason": "The fake world always reports Usage as supported."
+    },
+    {
+      "id": "state.setup.installing",
+      "title": "Setup while installing",
+      "status": "uncovered",
+      "sources": ["src/setup/SetupScreen.tsx", "src/setup/useSetup.ts"],
+      "stories": [],
+      "reason": "Not storied yet; the fake install settles after its latency."
+    },
+    {
+      "id": "native.shell",
+      "title": "Native menus, View › Appearance, window chrome and close gate",
+      "status": "uncovered",
+      "sources": ["src-tauri/src/lib.rs", "src-tauri/src/appearance.rs", "src-tauri/src/close.rs"],
+      "stories": [],
+      "reason": "Rendered by macOS and Tauri, not the webview; check with just sandbox."
+    }
+  ]
+}

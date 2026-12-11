@@ -97,13 +97,26 @@ test: ensure-dist test-scripts
     @pnpm test
     @cargo test --locked --manifest-path {{manifest}}
 
-# Test the sandbox environment and screenshot replay.
+# Test the sandbox environment, screenshot replay and design catalog scripts.
 test-scripts:
     @bash scripts/sandbox-env-test.sh
     @python3 -B -m unittest discover -v -s scripts/design
 
 build:
     @pnpm run build
+
+# Serve the Storybook design catalog on 127.0.0.1:6006.
+storybook:
+    @pnpm run storybook
+
+# Build the design catalog and check design/catalog.json against its stories.
+catalog-check:
+    @pnpm run build-storybook --quiet
+    @python3 -B scripts/design/catalog.py check
+
+# Query the design catalog: list, show ID, history ID [REVS], check.
+catalog *args:
+    @python3 -B scripts/design/catalog.py {{args}}
 
 # Everything CI runs.
 check:
@@ -115,6 +128,7 @@ check:
     @cargo test --locked --manifest-path {{manifest}}
     @{{just_executable()}} --justfile {{justfile()}} test-scripts
     @{{just_executable()}} --justfile {{justfile()}} manifest-check
+    @{{just_executable()}} --justfile {{justfile()}} catalog-check
 
 # Run the app against your live sessions through the installed rl.
 run: ensure-dist
