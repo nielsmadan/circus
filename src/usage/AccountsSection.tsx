@@ -32,14 +32,15 @@ const GRID_CLASS: Readonly<Record<AccountsKind, string>> = {
   token: 'grid-cols-[repeat(auto-fill,minmax(24rem,1fr))]',
 };
 
-const ADD_FIRST: Readonly<Record<AccountsKind, string>> = {
-  subscription: 'Add a subscription account',
-  token: 'Add a key',
-};
-
-const ADD_MORE: Readonly<Record<AccountsKind, string>> = {
-  subscription: 'Add account',
-  token: 'Add key',
+const ADD_LABELS: Readonly<
+  Record<AccountsKind, { readonly first: string; readonly title: string; readonly more: string }>
+> = {
+  subscription: {
+    first: 'Add a subscription account',
+    title: 'Add an account',
+    more: 'Add account',
+  },
+  token: { first: 'Add a key', title: 'Add a key', more: 'Add key' },
 };
 
 type Dialog =
@@ -382,13 +383,14 @@ export function AccountsSection({ kind, api, store, visible }: AccountsSectionPr
               <span aria-hidden="true" className="text-2xl leading-none">
                 +
               </span>
-              <span>{shown.length === 0 ? ADD_FIRST[kind] : ADD_MORE[kind]}</span>
+              <span>{shown.length === 0 ? ADD_LABELS[kind].first : ADD_LABELS[kind].more}</span>
             </button>
           )}
         </div>
       )}
       {dialog?.kind === 'add' && (
         <AddAccountDialog
+          title={ADD_LABELS[kind].title}
           providers={addable}
           onAdd={(request, every) => act.clearingErrorOnOk(store.add(request, every))}
           onOpenConsole={api.openUrl}

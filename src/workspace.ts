@@ -33,7 +33,7 @@ export interface WorkspaceNavigationProps {
   readonly destination: WorkspaceDestination;
   readonly currentId: string;
   readonly availableSplits: readonly Split[];
-  readonly counts: Readonly<Record<Split, number>>;
+  readonly counts: Readonly<Record<Split, number>> | null;
   readonly onDestination: (destination: WorkspaceDestination) => void;
   readonly onSplit: (split: Split) => void;
 }
@@ -54,6 +54,8 @@ export const isQueueDestination = (
   destination === 'Inbox' || destination === 'Snoozed' || destination === 'Kept';
 
 export const PARKED_SPLIT = { Snoozed: 'snoozed', Kept: 'kept' } as const;
+
+export const NOT_BUILT: ReadonlySet<WorkspaceDestination> = new Set(['Archive', 'Harvests']);
 
 export function destinationForSplit(split: Split): QueueDestination {
   if (split === 'snoozed') return 'Snoozed';

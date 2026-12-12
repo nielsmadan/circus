@@ -2,12 +2,26 @@ import { memo, useId, type ReactElement } from 'react';
 import type { Home, ListResponse, NextStep, SessionRow } from '../api/types';
 import { spanText } from './age';
 import type { ProjectCount, Split } from './derive';
+import { MUTED_TEXT } from '../ui/colors';
 import { plural, unknownValue } from './messages';
+
+interface TerminalHint {
+  readonly lead: string;
+  readonly command: string;
+  readonly effect: string;
+}
 
 interface StepView {
   readonly text: string;
   readonly buttonLabel: string | null;
+  readonly hint: TerminalHint | null;
 }
+
+const ROUNDUP_HINT: TerminalHint = {
+  lead: 'Clean up from a terminal:',
+  command: 'rl roundup --preview',
+  effect: 'shows the plan first',
+};
 
 export interface StepContext {
   readonly home: Home;
@@ -29,20 +43,30 @@ function stepView(step: NextStep, context: StepContext): StepView | null {
             ? 'Sessions have never been cleaned up'
             : `Sessions were last cleaned up ${context.roundup.age_human}`,
         buttonLabel: null,
+        hint: ROUNDUP_HINT,
       };
     case 'woke':
       return queueCounts.woke === 0
         ? null
-        : { text: `${plural(queueCounts.woke, 'snoozed session')} woke up`, buttonLabel: 'Review' };
+        : {
+            text: `${plural(queueCounts.woke, 'snoozed session')} woke up`,
+            buttonLabel: 'Review',
+            hint: null,
+          };
     case 'recent':
       return queueCounts.recent === 0
         ? null
         : {
             text: `${plural(queueCounts.recent, 'session')} from the last ${context.recentDays} days`,
             buttonLabel: 'Triage',
+            hint: null,
           };
     case 'publish':
-      return { text: `${plural(step.count, 'harvest')} to publish`, buttonLabel: 'Open Harvests' };
+      return {
+        text: `${plural(step.count, 'harvest')} to publish`,
+        buttonLabel: 'Open Harvests',
+        hint: null,
+      };
     case 'project': {
       const project = context.projectFor(step.project_key);
       if (project === null) return null;
@@ -50,15 +74,17 @@ function stepView(step: NextStep, context: StepContext): StepView | null {
       return {
         text: `${project.label} · ${project.pending} waiting · Oldest ${oldest}`,
         buttonLabel: 'Triage',
+        hint: null,
       };
     }
     case 'resume': {
       const row = context.rowFor(step.id);
       return row === null
-        ? { text: 'Suggested session is unavailable', buttonLabel: null }
+        ? { text: 'Suggested session is unavailable', buttonLabel: null, hint: null }
         : {
             text: `Pick up “${row.label}” (${row.agent}, ${row.age_human})`,
             buttonLabel: 'Resume',
+            hint: null,
           };
     }
     default:
@@ -88,7 +114,7 @@ export const NextSteps = memo(function NextSteps({
         Next steps
       </h2>
       {shown.length === 0 ? (
-        <p className="text-sm text-[#56685f] dark:text-[#aebfb5]">
+        <p className={`text-sm ${MUTED_TEXT}`}>
           {caughtUp ? 'All caught up' : 'No next steps available'}
         </p>
       ) : (
@@ -102,6 +128,12 @@ export const NextSteps = memo(function NextSteps({
               >
                 <span id={descriptionId} className="min-w-0 wrap-anywhere">
                   {view.text}
+                  {view.hint !== null && (
+                    <span className={`block text-xs ${MUTED_TEXT}`}>
+                      {view.hint.lead} <code className="font-mono">{view.hint.command}</code>{' '}
+                      {view.hint.effect}
+                    </span>
+                  )}
                 </span>
                 {view.buttonLabel !== null && (
                   <button

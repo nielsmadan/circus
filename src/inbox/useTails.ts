@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CircusApi } from '../api/client';
 import type { CircusError, SessionRow, TailItem, TailsResponse } from '../api/types';
 import { createFlight, type Flight, type Landed } from '../lib/coalesce';
@@ -24,6 +24,7 @@ interface Schedule {
 export interface TailView {
   readonly item: TailItem | undefined;
   readonly error: CircusError | null;
+  readonly retry: () => void;
 }
 
 function afterPaint(run: () => void, schedule: Schedule): void {
@@ -180,5 +181,10 @@ export function useTails(
     return () => cancelAnimationFrame(frame);
   }, [selectedId, item]);
 
-  return { item, error };
+  const retry = useCallback(() => {
+    const id = selectedIdRef.current;
+    if (id !== null) flight.request(id);
+  }, [flight]);
+
+  return { item, error, retry };
 }

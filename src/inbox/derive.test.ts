@@ -20,6 +20,7 @@ import {
   positions,
   projectCounts,
   searchRows,
+  shownBadges,
   sourcesOf,
   splitCounts,
   splitRows,
@@ -568,5 +569,16 @@ describe('decisionGuard', () => {
     expect(
       decisionGuard(sandbox, makeList([], { registry: '/w/xdg-data/ringleader/registry.json' })),
     ).toBeNull();
+  });
+});
+
+describe('shownBadges', () => {
+  it('keeps a snoozed or kept badge only when the row is not in that destination', () => {
+    const snoozed = makeRow({ snoozed_at: '2026-10-01T00:00:00Z', badges: ['snoozed', 'drifted'] });
+    const kept = makeRow({ decision: 'keep', badges: ['kept'] });
+    const woke = makeRow({ snoozed_at: '2026-10-01T00:00:00Z', woke: true, badges: ['snoozed'] });
+    expect(shownBadges(snoozed)).toEqual(['drifted']);
+    expect(shownBadges(kept)).toEqual([]);
+    expect(shownBadges(woke)).toEqual(['snoozed']);
   });
 });

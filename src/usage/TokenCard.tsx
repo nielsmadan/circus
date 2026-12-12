@@ -160,8 +160,8 @@ function Activity({ data }: { readonly data: ActivityData }): ReactElement {
                 <td className="py-0.5 pr-2 whitespace-nowrap">
                   {DAY_ISO.test(row.date) ? dayLabel(row.date) : row.date}
                 </td>
-                <td className="max-w-40 truncate py-0.5 pr-2" title={row.model}>
-                  {row.model}
+                <td className="max-w-48 truncate py-0.5 pr-2" title={row.model}>
+                  {row.model.slice(row.model.indexOf('/') + 1)}
                 </td>
                 <td className="py-0.5 pr-2 text-right tabular-nums">{fullTokens(row.requests)}</td>
                 <td className="py-0.5 pr-2 text-right tabular-nums">

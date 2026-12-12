@@ -2,8 +2,9 @@ import type { ReactElement, ReactNode, RefObject } from 'react';
 import { useShortcutContext } from '@shortcutkit/react';
 import { accountDialogContext } from '../shortcuts/contexts';
 import { Modal } from '../ui/Modal';
+import { PRIMARY_FILL } from '../ui/colors';
 
-export const PRIMARY_CLASS = 'rounded bg-blue-600 px-3 py-1 text-sm text-white disabled:opacity-40';
+export const PRIMARY_CLASS = `rounded px-3 py-1 text-sm disabled:opacity-40 ${PRIMARY_FILL}`;
 export const SECONDARY_CLASS = 'rounded px-3 py-1 text-sm';
 
 export function DialogFrame({

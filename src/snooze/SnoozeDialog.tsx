@@ -3,6 +3,7 @@ import { Modal } from '../ui/Modal';
 import { snoozeDialogContext } from '../shortcuts/contexts';
 import { useShortcutContext } from '@shortcutkit/react';
 import { formatSnoozeTime, parseSnooze, SNOOZE_PRESETS, type SnoozeParse } from './parse';
+import { HOVER_FILL, PRIMARY_FILL } from '../ui/colors';
 
 export interface SnoozeDialogProps {
   readonly sessionLabel: string;
@@ -112,7 +113,7 @@ export function SnoozeDialog(props: SnoozeDialogProps): ReactElement {
               type="button"
               disabled={!parsed.ok || parsed.at.getTime() <= now.getTime()}
               onClick={() => parsed.ok && confirm(parsed.at)}
-              className="flex items-center justify-between rounded px-3 py-1.5 text-left text-sm hover:bg-blue-500/15 disabled:opacity-40"
+              className={`flex items-center justify-between rounded px-3 py-1.5 text-left text-sm disabled:opacity-40 ${HOVER_FILL}`}
             >
               <span>{preset.label}</span>
               <span className="text-xs opacity-70">
@@ -149,7 +150,7 @@ export function SnoozeDialog(props: SnoozeDialogProps): ReactElement {
           <button
             type="submit"
             disabled={!selection?.ok}
-            className="rounded bg-blue-600 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+            className={`rounded px-3 py-1.5 text-sm disabled:opacity-40 ${PRIMARY_FILL}`}
           >
             Snooze
           </button>

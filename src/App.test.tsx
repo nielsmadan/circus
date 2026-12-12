@@ -61,17 +61,22 @@ function controller(): InboxController {
 }
 
 describe('App shell', () => {
-  it('lists available destinations in order with Inbox selected and visible', () => {
+  it('lists every destination in order while the list loads, with Inbox selected', () => {
     renderApp();
     expect(within(navigation()).getAllByRole('button')).toEqual([
       destination('Inbox'),
+      destination('Snoozed'),
+      destination('Kept'),
       destination('Archive'),
       destination('Harvests'),
       destination('Usage'),
       destination('Overview'),
     ]);
     expect(destination('Inbox')).toHaveAttribute('aria-current', 'page');
+    expect(destination('Snoozed')).toHaveAttribute('aria-disabled', 'true');
+    expect(destination('Kept')).toHaveAttribute('aria-description', 'Loading');
     expect(panel('Inbox')).toBeVisible();
+    expect(within(panel('Inbox')).getByText('Loading…')).toBeVisible();
   });
 
   it('switches to a placeholder while keeping the same Inbox panel mounted', async () => {
@@ -80,6 +85,9 @@ describe('App shell', () => {
     await userEvent.click(destination('Archive'));
     const archive = panel('Archive');
     expect(within(archive).getByText('Not built yet')).toBeVisible();
+    expect(within(archive).getByText('rl session search --archived <name>')).toBeVisible();
+    expect(within(archive).getByText('rl session unarchive <id>')).toBeVisible();
+    expect(destination('Archive')).toHaveAttribute('aria-description', 'Not built yet');
     expect(inbox).toBeInTheDocument();
     expect(inbox).not.toBeVisible();
     expect(destination('Archive')).toHaveAttribute('aria-current', 'page');

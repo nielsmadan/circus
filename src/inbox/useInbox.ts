@@ -267,6 +267,7 @@ export function useInbox(api: CircusApi, clock: Clock = DEFAULT_CLOCK): InboxCon
   const [list, setList] = useState<ListResponse | null>(null);
   const [listStale, setListStale] = useState(false);
   const [loadError, setLoadError] = useState<CircusError | null>(null);
+  const listFailed = useRef(false);
   const [applied, setApplied] = useState<Applied>(() => new Map());
   const [toasts, setToasts] = useState<readonly Toast[]>([]);
   const [scanning, setScanning] = useState(false);
@@ -358,6 +359,10 @@ export function useInbox(api: CircusApi, clock: Clock = DEFAULT_CLOCK): InboxCon
 
   useLayoutEffect(() => {
     clockRef.current = clock;
+    const showLoadError = (error: CircusError | null) => {
+      setLoadError(error);
+      listFailed.current = error !== null;
+    };
     const land = (from: LandedList['from'], landed: Landed<undefined, ListResponse>) => {
       const { seq, result } = landed;
       const landing = landList(
@@ -370,10 +375,12 @@ export function useInbox(api: CircusApi, clock: Clock = DEFAULT_CLOCK): InboxCon
         liveLanded.current = true;
         setList(result.value);
         setListStale(false);
-        setLoadError(null);
+        showLoadError(null);
         setApplied((a) => adoptList(a, seq));
       }
-      if (!result.ok && landing.showError) setLoadError(result.error);
+      if (!result.ok && landing.showError) {
+        showLoadError(result.error);
+      }
       if (landing.relist) listFlight.request(undefined);
     };
     handlers.current = {
@@ -404,7 +411,8 @@ export function useInbox(api: CircusApi, clock: Clock = DEFAULT_CLOCK): InboxCon
       onScanLanded(landed) {
         setScanning(false);
         if (!landed.result.ok) {
-          pushToast(rescanFailedToast(landed.result.error.message));
+          // the load-error banner already reports a failing rl
+          if (!listFailed.current) pushToast(rescanFailedToast(landed.result.error.message));
           land('scan', landed);
           return;
         }

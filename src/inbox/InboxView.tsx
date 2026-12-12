@@ -9,7 +9,13 @@ import {
   type CSSProperties,
   type ReactElement,
 } from 'react';
-import { toCircusError, type DecisionAction, type NextStep, type SessionRow } from '../api/types';
+import {
+  toCircusError,
+  type DecisionAction,
+  type ListResponse,
+  type NextStep,
+  type SessionRow,
+} from '../api/types';
 import { localDayBounds } from '../localDay';
 import { InboxPaletteCommands } from '../palette/CommandPalette';
 import { WorkspaceNavigation } from '../WorkspaceNavigation';
@@ -23,6 +29,7 @@ import {
 } from '../workspace';
 import { AgentPicker } from './AgentPicker';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { MUTED_TEXT } from '../ui/colors';
 import { captureFocusReturn, useModalFocus, type FocusReturn } from '../ui/useModalFocus';
 import {
   inboxListContext,
@@ -126,6 +133,31 @@ const SIDEBAR_ACTION_VIEWS = {
 } as const satisfies Partial<Record<InboxListAction, SidebarView>>;
 const INITIAL_VIEW: View = Object.freeze({ selectedId: null, scrollTop: 0, anchored: false });
 const currentTime = () => new Date();
+
+function countText(split: Split, count: number, recentDays: number): string {
+  switch (split) {
+    case 'today':
+      return `${count} from today`;
+    case 'recent':
+      return `${count} from the last ${recentDays} days`;
+    case 'woke':
+      return `${count} woke up`;
+    case 'all':
+    case 'snoozed':
+    case 'kept':
+      return sessions(count);
+  }
+}
+
+function queueStatus(
+  list: ListResponse | null,
+  failed: boolean,
+  split: Split,
+  count: number,
+): string {
+  if (list !== null) return countText(split, count, list.recent_days);
+  return failed ? 'Couldn’t load sessions' : 'Loading…';
+}
 
 function emptyText(
   split: Split,
@@ -423,9 +455,9 @@ export function InboxView({
   const conversation = useMemo(
     () =>
       selectedRow === null ? null : (
-        <Conversation row={selectedRow} item={tail.item} error={tail.error} />
+        <Conversation row={selectedRow} item={tail.item} error={tail.error} onRetry={tail.retry} />
       ),
-    [selectedRow, tail.item, tail.error],
+    [selectedRow, tail.item, tail.error, tail.retry],
   );
 
   const viewRef = useRef(view);
@@ -863,7 +895,7 @@ export function InboxView({
               destination={destination}
               currentId={currentNavId}
               availableSplits={splits}
-              counts={counts}
+              counts={list === null ? null : counts}
               onDestination={onRailDestination}
               onSplit={onRailSplit}
             />
@@ -879,7 +911,7 @@ export function InboxView({
               <Sidebar
                 view={sidebar.view}
                 onView={onSidebarView}
-                total={inSplit.length}
+                total={list === null ? null : inSplit.length}
                 scope={scope}
                 onScope={onSidebarScope}
                 content={content}
@@ -919,7 +951,7 @@ export function InboxView({
                 >
                   <div className="min-w-0">
                     <h1 className="text-base font-semibold">{destinationForSplit(split)}</h1>
-                    <p className="flex min-w-0 items-baseline gap-1 text-xs text-[#56685f] dark:text-[#aebfb5]">
+                    <p className={`flex min-w-0 items-baseline gap-1 text-xs ${MUTED_TEXT}`}>
                       {scope !== null && (
                         <>
                           <span className="truncate" title={scope.label}>
@@ -928,7 +960,9 @@ export function InboxView({
                           <span aria-hidden="true">{' · '}</span>
                         </>
                       )}
-                      <span className="shrink-0">{sessions(shown.length)}</span>
+                      <span className="shrink-0">
+                        {queueStatus(list, loadError !== null, split, shown.length)}
+                      </span>
                     </p>
                   </div>
                   <SearchBox

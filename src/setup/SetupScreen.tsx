@@ -1,11 +1,10 @@
 import { useState, type ReactElement } from 'react';
 import type { CircusError, SetupStatus } from '../api/types';
 import type { SetupController } from './useSetup';
+import { PRIMARY_FILL, SECONDARY_OUTLINE } from '../ui/colors';
 
-const BUTTON =
-  'rounded border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-500/10 disabled:opacity-50 dark:border-neutral-700';
-const PRIMARY =
-  'rounded bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-700 disabled:opacity-50';
+const BUTTON = `rounded px-3 py-1.5 text-sm disabled:opacity-50 ${SECONDARY_OUTLINE}`;
+const PRIMARY = `rounded px-3 py-1.5 text-sm disabled:opacity-50 ${PRIMARY_FILL}`;
 
 function statusText(status: SetupStatus): string {
   switch (status.state) {
@@ -37,6 +36,12 @@ export interface SetupScreenProps {
   readonly onDone: (presenceError: CircusError | null) => void;
 }
 
+function blockedReason(status: SetupStatus | null): string | null {
+  if (status?.state === 'missing') return 'Install ringleader first';
+  if (status?.state === 'too_old') return 'Update ringleader first';
+  return null;
+}
+
 export function SetupScreen({ setup, onDone }: SetupScreenProps): ReactElement {
   const { status, prefs, busy } = setup;
   const error = setup.failure?.error ?? null;
@@ -44,6 +49,7 @@ export function SetupScreen({ setup, onDone }: SetupScreenProps): ReactElement {
   const [agentExtras, setAgentExtras] = useState(true);
   const firstRun = prefs?.onboarded !== true;
   const usable = status?.state === 'current' || status?.state === 'outdated';
+  const startBlocked = blockedReason(status);
   const label = status === null ? null : installLabel(status);
   const needsUv = label !== null && status?.uv_available === false;
   const blocked = status?.can_install === false;
@@ -81,7 +87,7 @@ export function SetupScreen({ setup, onDone }: SetupScreenProps): ReactElement {
               {needsUv ? (
                 <button
                   type="button"
-                  className={BUTTON}
+                  className={usable ? BUTTON : PRIMARY}
                   disabled={busy !== null || blocked}
                   onClick={setup.installUv}
                 >
@@ -90,7 +96,7 @@ export function SetupScreen({ setup, onDone }: SetupScreenProps): ReactElement {
               ) : (
                 <button
                   type="button"
-                  className={BUTTON}
+                  className={usable ? BUTTON : PRIMARY}
                   disabled={busy !== null || blocked}
                   onClick={setup.installRingleader}
                 >
@@ -116,7 +122,7 @@ export function SetupScreen({ setup, onDone }: SetupScreenProps): ReactElement {
             type="checkbox"
             checked={promptUpdates}
             onChange={(event) => setPromptUpdates(event.target.checked)}
-            className="mt-0.5"
+            className="mt-0.5 accent-[#315845] dark:accent-[#adc8b7]"
           />
           <span>Ask me to update ringleader when Circus supports a newer version</span>
         </label>
@@ -131,7 +137,7 @@ export function SetupScreen({ setup, onDone }: SetupScreenProps): ReactElement {
                 type="checkbox"
                 checked={agentExtras}
                 onChange={(event) => setAgentExtras(event.target.checked)}
-                className="mt-0.5"
+                className="mt-0.5 accent-[#315845] dark:accent-[#adc8b7]"
               />
               <span>
                 Also install ringleader’s agent skills and session-end hook (needed to triage a
@@ -140,18 +146,26 @@ export function SetupScreen({ setup, onDone }: SetupScreenProps): ReactElement {
             </label>
           </>
         )}
-        <button
-          type="button"
-          className={PRIMARY}
-          disabled={!usable || busy !== null}
-          onClick={() => {
-            void setup.finish(promptUpdates, agentExtras).then((result) => {
-              if (result.done) onDone(result.presenceError);
-            });
-          }}
-        >
-          {busy === 'finishing' ? 'Setting up…' : firstRun ? 'Start using Circus' : 'Continue'}
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            className={usable ? PRIMARY : BUTTON}
+            disabled={!usable || busy !== null}
+            aria-describedby={startBlocked === null ? undefined : 'setup-blocked'}
+            onClick={() => {
+              void setup.finish(promptUpdates, agentExtras).then((result) => {
+                if (result.done) onDone(result.presenceError);
+              });
+            }}
+          >
+            {busy === 'finishing' ? 'Setting up…' : firstRun ? 'Start using Circus' : 'Continue'}
+          </button>
+          {startBlocked !== null && (
+            <p id="setup-blocked" className="text-xs opacity-70">
+              {startBlocked}
+            </p>
+          )}
+        </div>
       </div>
     </main>
   );

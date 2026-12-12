@@ -14,6 +14,7 @@ const meta = preview.meta({
       latest: '0.3.0',
       uv_available: true,
       can_install: true,
+      latest_supports_usage: true,
     },
     updating: false,
     disabled: false,

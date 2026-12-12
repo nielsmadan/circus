@@ -16,7 +16,7 @@ const VIEW_TEXT: Readonly<
 export interface SidebarProps {
   readonly view: SidebarView;
   readonly onView: (view: SidebarView) => void;
-  readonly total: number;
+  readonly total: number | null;
   readonly scope: Scope | null;
   readonly onScope: (scope: Scope | null) => void;
   readonly content: SidebarContent;

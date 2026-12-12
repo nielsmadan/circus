@@ -22,9 +22,10 @@ Circus is a keyboard-first macOS utility for one person working through dormant 
 Conventions, derived from the current code:
 
 - Restrained, dense desktop utility. The three-pane workspace (rail, queue, reader) fills the window. Chrome stays quiet and content is primary.
-- Type: Tailwind's default system sans; `text-sm` for body and controls and `text-xs` for metadata and badges, with occasional `text-lg`/`text-xl` headings. Transcripts use `font-mono`.
-- Colour: white and `neutral-950` bases with green-grey neutrals for borders, secondary text and selection (`#d6dfd8`/`#2e3936` borders, `#56685f`/`#aebfb5` text, `#dce9df`/`#293e35` selected rows and destinations). A dark green primary action, amber for the `unfinished` badge, blue for usage meters and the update banner, red only for destructive confirmation.
+- Type: Tailwind's default system sans; `text-sm` for body and controls and `text-xs` for metadata and badges, with occasional `text-lg`/`text-xl` headings. The reader shows a transcript as labelled User and Assistant turns in `text-sm` sans, at most 75 characters wide, with fenced code in `font-mono` (`src/inbox/turns.ts` parses rl's `## USER` / `## ASSISTANT` markers).
+- Colour: white and `neutral-950` bases with green-grey neutrals for borders, secondary text and selection (`#d6dfd8`/`#2e3936` borders, `#56685f`/`#aebfb5` text, `#dce9df`/`#263b31` selected rows and destinations). One dark green primary button, one destructive fill, one green selection fill and the muted text colour come from `src/ui/colors.ts`, dialogs and setup included. Amber for the `unfinished` badge, blue only for usage meters and update notices, red only for destructive confirmation.
 - Both themes come only from Tailwind's media `dark:` variant; every new surface needs its `dark:` classes.
+- Rows lead with the title. The second line holds status (hidden while `unclassified`), one badge plus a `+N` count, project and agent; a destination's own badge (snoozed, kept) is dropped, and Snoozed rows show the wake time instead of the age. Counts read as loading, not zero, until the first list lands.
 - Buttons show their single-key shortcut (`Snooze H`). Decisions toast with Undo; bulk archive and delete confirm in a modal. F6 moves between regions, and Esc backs out.
 - Proposal, not yet adopted: the green-grey literals repeat across files and could become Tailwind `@theme` tokens.
 

@@ -1,4 +1,4 @@
-import type { AppInfo, DecisionAction, ListResponse, SessionRow } from '../api/types';
+import type { AppInfo, Badge, DecisionAction, ListResponse, SessionRow } from '../api/types';
 import type { DayBounds } from '../localDay';
 import type { InboxListAction } from '../shortcuts/contexts';
 import type { Applied } from './applied';
@@ -36,6 +36,12 @@ export const isKept = (row: SessionRow): boolean => row.decision === 'keep';
 // a kept session stays in Kept whatever its snooze says, and ringleader never marks it woke
 export const isSnoozed = (row: SessionRow): boolean =>
   row.snoozed_at !== null && !row.woke && !isKept(row);
+
+export function shownBadges(row: SessionRow): Badge[] {
+  return row.badges.filter(
+    (badge) => !(badge === 'snoozed' && isSnoozed(row)) && !(badge === 'kept' && isKept(row)),
+  );
+}
 
 export interface SplitSources {
   readonly sessions: readonly SessionRow[];

@@ -1,18 +1,14 @@
-import { userEvent, within } from 'storybook/test';
 import preview from '../../.storybook/preview';
-import { AppScene, settled, world } from './scenes';
+import type { WorkspaceDestination } from '../workspace';
+import { AppScene, goTo, world } from './scenes';
 
 const meta = preview.meta({
   title: 'Screens/Workspace',
   render: (_args, { loaded }) => <AppScene loaded={loaded} />,
 });
 
-function visit(destination: string) {
-  return async ({ canvasElement }: { canvasElement: HTMLElement }) => {
-    await settled(canvasElement);
-    const nav = within(canvasElement).getByRole('navigation', { name: 'Workspace' });
-    await userEvent.click(within(nav).getByRole('button', { name: destination }));
-  };
+function visit(destination: WorkspaceDestination) {
+  return ({ canvasElement }: { canvasElement: HTMLElement }) => goTo(canvasElement, destination);
 }
 
 export const Overview = meta.story({ loaders: [world()], play: visit('Overview') });

@@ -16,6 +16,7 @@ import { appContext, isModalOpen } from './shortcuts/contexts';
 import { UsageView } from './usage/UsageView';
 import {
   isQueueDestination,
+  NOT_BUILT,
   PARKED_SPLIT,
   type WorkspaceDestination,
   type WorkspaceLocation,
@@ -162,9 +163,22 @@ export function App({ api }: { readonly api: CircusApi }) {
                       update={update}
                     />
                   ) : (
-                    <div className="space-y-2 p-6">
+                    <div className="max-w-prose space-y-2 p-6">
                       <h1 className="text-lg font-semibold">{destination}</h1>
-                      <p className="text-sm opacity-70">Not built yet</p>
+                      {NOT_BUILT.has(destination) && (
+                        <p className="text-sm opacity-70">Not built yet</p>
+                      )}
+                      {destination === 'Archive' && (
+                        <p className="text-sm opacity-70">
+                          To restore an archived session now, find its id with{' '}
+                          <code className="font-mono text-xs">
+                            rl session search --archived &lt;name&gt;
+                          </code>
+                          , then run{' '}
+                          <code className="font-mono text-xs">rl session unarchive &lt;id&gt;</code>
+                          .
+                        </p>
+                      )}
                     </div>
                   )}
                 </section>

@@ -177,8 +177,8 @@ describe('AccountsSection token cards', () => {
     const rows = within(env.getByRole('table')).getAllByRole('row');
     expect(rows.map((row) => row.textContent)).toEqual([
       'DateModelRequestsTokensUSD',
-      'Nov 27anthropic/claude-sonnet-5.51215,400$1.20',
-      'Nov 26openai/gpt-5.53950$0.31',
+      'Nov 27claude-sonnet-5.51215,400$1.20',
+      'Nov 26gpt-5.53950$0.31',
     ]);
     expect(env.getByText(/^As of /)).toBeInTheDocument();
   });
@@ -377,7 +377,7 @@ describe('AccountsSection token account changes', () => {
   it('adds a key from the add card, offering token providers only', async () => {
     await renderSection([TEAM]);
     fireEvent.click(screen.getByRole('button', { name: 'Add key' }));
-    const dialog = within(screen.getByRole('dialog', { name: 'Add an account' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Add a key' }));
     expect(providerNames(dialog)).toEqual(['OpenRouter API key', 'OpenRouter management key']);
     expect(dialog.queryByLabelText(/^Management key/)).toBeNull();
     const added = { ...TEAM, id: 'fresh0000000001', label: 'Spare' };
@@ -409,7 +409,7 @@ describe('AccountsSection token account changes', () => {
   it('adds a management key as an account of its own', async () => {
     await renderSection([TEAM]);
     fireEvent.click(screen.getByRole('button', { name: 'Add key' }));
-    const dialog = within(screen.getByRole('dialog', { name: 'Add an account' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Add a key' }));
     fireEvent.click(dialog.getByRole('radio', { name: 'OpenRouter management key' }));
     expect(dialog.getByText(/create a management key/)).toBeInTheDocument();
     expect(dialog.queryByLabelText(/^API key/)).toBeNull();

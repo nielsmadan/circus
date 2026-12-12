@@ -26,6 +26,7 @@ import {
 } from '../test/fixtures';
 import { pressShortcut as press, shortcutHarness, type ShortcutHarness } from '../test/shortcuts';
 import { scrollToShow } from './rowWindow';
+import { PRIMARY_FILL } from '../ui/colors';
 
 vi.mock('@shortcutkit/react', async (importOriginal) => {
   const original = await importOriginal<typeof import('@shortcutkit/react')>();
@@ -722,7 +723,7 @@ describe('InboxView Kept split', () => {
   it('offers Today, Recent, Woke and All when the list has no kept rows', async () => {
     await renderInbox();
     expect(timeOptions()).toEqual(['Today', 'Recent', 'Woke', 'All']);
-    expect(destinations()).toEqual(['Inbox5', 'Archive', 'Harvests', 'Usage', 'Overview']);
+    expect(destinations()).toEqual(['Inbox5', 'Archivesoon', 'Harvestssoon', 'Usage', 'Overview']);
   });
 
   it('cycles into Kept with tab and lists the latest kept first', async () => {
@@ -845,7 +846,7 @@ describe('InboxView Kept split', () => {
     await advance(4_000);
     await flush();
     expect(timeOptions()).toEqual(['Today', 'Recent', 'Woke', 'All']);
-    expect(destinations()).toEqual(['Inbox5', 'Archive', 'Harvests', 'Usage', 'Overview']);
+    expect(destinations()).toEqual(['Inbox5', 'Archivesoon', 'Harvestssoon', 'Usage', 'Overview']);
     expect(timeFilter()).toHaveValue('recent');
   });
 
@@ -858,7 +859,7 @@ describe('InboxView Kept split', () => {
     click(destination('Usage'));
     await flush();
     expect(destination('Usage')).toHaveAttribute('aria-current', 'page');
-    expect(destinations()).toEqual(['Inbox5', 'Archive', 'Harvests', 'Usage', 'Overview']);
+    expect(destinations()).toEqual(['Inbox5', 'Archivesoon', 'Harvestssoon', 'Usage', 'Overview']);
     click(destination('Inbox'));
     expect(timeFilter()).toHaveValue('recent');
     expect(shownIds()).toEqual([parser.id, login.id, docs.id]);
@@ -982,13 +983,13 @@ describe('InboxView Today and Snoozed splits', () => {
   it('moves Today on when a list from the next day lands', async () => {
     await renderInbox(makeList([...ROWS, morning]));
     type(timeFilter(), 'today');
-    expect(queue()).toHaveTextContent('1 session');
+    expect(queue()).toHaveTextContent('1 from today');
     api.setList(makeList([...ROWS, morning], { generated_at: '2026-10-17T12:00:00+00:00' }));
     act(() => {
       harness.registry.dispatch(inboxListContext, 'rescan');
     });
     await flush();
-    expect(queue()).toHaveTextContent('0 sessions');
+    expect(queue()).toHaveTextContent('0 from today');
   });
 
   it('lists snoozed sessions by when they wake, open-ended last, with the wake time', async () => {
@@ -1119,6 +1120,7 @@ describe('InboxView search, splits and projects', () => {
     focusList();
     press('Tab');
     expect(timeFilter()).toHaveValue('woke');
+    expect(queue()).toHaveTextContent('2 woke up');
     expect(shownIds()).toEqual([wokeOlder.id, wokeNewer.id]);
     expect(selectedId()).toBe(wokeOlder.id);
     press('Tab', { shiftKey: true });
@@ -1133,7 +1135,7 @@ describe('InboxView search, splits and projects', () => {
     click(project);
     expect(shownIds()).toEqual([parser.id, docs.id]);
     expect(project).toHaveAttribute('aria-current', 'true');
-    expect(queue()).toHaveTextContent('proj-01 · 2 sessions');
+    expect(queue()).toHaveTextContent('proj-01 · 2 from the last 7 days');
     expect(destination('Inbox')).toHaveAttribute('aria-description', '5 sessions');
     press('Escape');
     expect(shownIds()).toEqual([parser.id, login.id, docs.id]);
@@ -1294,6 +1296,14 @@ describe('InboxView banners and load states', () => {
     );
   });
 
+  it('says the sessions could not load in the queue header', async () => {
+    await renderInbox(makeList([], { home: makeHome() }), (fake) => {
+      fake.fail('list', circusError('failed', 'rl exited with code 2'));
+      fake.fail('scan', circusError('failed', 'rl exited with code 2'));
+    });
+    expect(within(queue()).getByText('Couldn’t load sessions')).toBeVisible();
+  });
+
   it.each(['Inbox', 'Overview'])('offers Retry for a load error on %s', async (name) => {
     const list = makeList([], { home: makeHome() });
     await renderInbox(list, (fake) => {
@@ -1386,7 +1396,7 @@ describe('InboxView Overview', () => {
         .getAllByRole('listitem')
         .map((item) => item.textContent),
     ).toEqual([
-      'Sessions were last cleaned up 3d ago',
+      'Sessions were last cleaned up 3d agoClean up from a terminal: rl roundup --preview shows the plan first',
       '2 snoozed sessions woke upReview',
       '3 sessions from the last 7 daysTriage',
       '4 harvests to publishOpen Harvests',
@@ -2185,7 +2195,7 @@ describe('InboxView selection and bulk decisions', () => {
     expect(screen.getByRole('button', { name: 'Delete 2' }).className).toContain('bg-red-600');
     click(screen.getByRole('button', { name: 'Cancel' }));
     press('KeyE', { shiftKey: true });
-    expect(screen.getByRole('button', { name: 'Archive 2' }).className).toContain('bg-blue-600');
+    expect(screen.getByRole('button', { name: 'Archive 2' }).className).toContain(PRIMARY_FILL);
   });
 
   it('keeps Tab inside the confirmation and the palette closed over it', async () => {

@@ -30,6 +30,7 @@ import {
   type Problem,
 } from './diagnostics';
 import { ACTION_CLASS, Details } from './controls';
+import { FOCUS_FILL, HOVER_FILL } from '../ui/colors';
 
 export interface CardActions {
   readonly onRefresh: (account: Account) => void;
@@ -58,8 +59,7 @@ interface MenuItem {
 
 export const CARD_CLASS =
   'flex min-w-0 flex-col gap-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800';
-const MENU_ITEM_CLASS =
-  'block w-full px-3 py-1 text-left text-sm hover:bg-blue-500/15 focus:bg-blue-500/15 focus:outline-none';
+const MENU_ITEM_CLASS = `block w-full px-3 py-1 text-left text-sm focus:outline-none ${HOVER_FILL} ${FOCUS_FILL}`;
 
 function CardMenu({
   label,

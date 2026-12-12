@@ -44,7 +44,7 @@ export function Toasts({
               type="button"
               onMouseDown={(event) => event.preventDefault()}
               onClick={undo}
-              className="flex items-center gap-1 font-medium text-blue-600 dark:text-blue-400"
+              className="flex items-center gap-1 font-medium text-[#315845] dark:text-[#adc8b7]"
             >
               Undo
               {undoKey && <kbd className="font-mono text-xs opacity-70">{undoKey}</kbd>}

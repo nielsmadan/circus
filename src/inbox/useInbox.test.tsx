@@ -188,6 +188,32 @@ describe('useInbox loading', () => {
     expect(ids(result.current.rows)).toEqual([rowA.id]);
   });
 
+  it('leaves a failed scan to the load-error banner when the list failed too', async () => {
+    const api = createFakeApi(makeList([rowA]));
+    api.fail('list', circusError('failed', 'rl not found'));
+    const scan = api.defer('scan');
+    const { result } = await mountInbox(api);
+    expect(result.current.loadError?.message).toBe('rl not found');
+    scan.reject(circusError('failed', 'rl not found'));
+    await flush();
+    expect(texts(result)).toEqual([]);
+  });
+
+  it('reports a failed scan again once the list has recovered', async () => {
+    const api = createFakeApi(makeList([rowA]));
+    api.fail('list', circusError('failed', 'rl not found'));
+    const startup = api.defer('scan');
+    const { result } = await mountInbox(api);
+    expect(result.current.loadError?.message).toBe('rl not found');
+    startup.resolve(makeList([rowA]));
+    await flush();
+    expect(result.current.loadError).toBeNull();
+    api.fail('scan', circusError('failed', 'scan broke'));
+    act(() => result.current.rescan());
+    await flush();
+    expect(texts(result)).toContain('Rescan failed');
+  });
+
   it('refetches on focus once the last list is older than a minute', async () => {
     const api = createFakeApi(makeList([rowA]));
     await mountInbox(api);

@@ -153,7 +153,16 @@ describe('onboarding', () => {
       screen.getByText('ringleader 0.1.0 is installed, but Circus needs 0.2.0 or newer.'),
     ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Continue' })).toHaveAccessibleDescription(
+      'Update ringleader first',
+    );
     expect(sessions()).toBeNull();
+  });
+
+  it('explains why Start is disabled until ringleader is installed', async () => {
+    await renderApp(MISSING, FIRST_RUN);
+    expect(await screen.findByRole('button', { name: 'Start using Circus' })).toBeDisabled();
+    expect(start()).toHaveAccessibleDescription('Install ringleader first');
   });
 
   it('turns installing off in the sandbox', async () => {

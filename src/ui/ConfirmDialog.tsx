@@ -2,6 +2,7 @@ import { useRef, type ReactElement } from 'react';
 import { confirmDialogContext } from '../shortcuts/contexts';
 import { useShortcutContext } from '@shortcutkit/react';
 import { Modal } from './Modal';
+import { DESTRUCTIVE_FILL, FOCUS_RING, PRIMARY_FILL, SECONDARY_OUTLINE } from './colors';
 
 export interface ConfirmDialogProps {
   readonly title: string;
@@ -13,8 +14,8 @@ export interface ConfirmDialogProps {
 }
 
 const CONFIRM_CLASS: Readonly<Record<ConfirmDialogProps['tone'], string>> = {
-  destructive: 'bg-red-600 hover:bg-red-700',
-  normal: 'bg-blue-600 hover:bg-blue-700',
+  destructive: DESTRUCTIVE_FILL,
+  normal: PRIMARY_FILL,
 };
 
 export function ConfirmDialog(props: ConfirmDialogProps): ReactElement {
@@ -37,14 +38,14 @@ export function ConfirmDialog(props: ConfirmDialogProps): ReactElement {
           type="button"
           ref={cancelRef}
           onClick={onClose}
-          className="rounded border border-neutral-300 px-3 py-1 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none dark:border-neutral-700"
+          className={`rounded px-3 py-1 text-sm ${SECONDARY_OUTLINE} ${FOCUS_RING}`}
         >
           Cancel
         </button>
         <button
           type="button"
           onClick={onConfirm}
-          className={`rounded px-3 py-1 text-sm text-white focus:ring-2 focus:ring-blue-500 focus:outline-none ${CONFIRM_CLASS[tone]}`}
+          className={`rounded px-3 py-1 text-sm ${FOCUS_RING} ${CONFIRM_CLASS[tone]}`}
         >
           {confirmLabel}
         </button>

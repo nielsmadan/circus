@@ -24,7 +24,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 pt-24"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 px-4 pt-[min(6rem,10dvh)] pb-4"
       onClick={(event) => {
         if (event.target === event.currentTarget) onDismiss?.();
       }}
@@ -36,7 +36,7 @@ export function Modal({
         aria-labelledby={labelledBy}
         tabIndex={-1}
         onKeyDown={trapTab}
-        className={`rounded-lg border border-neutral-200 bg-white p-4 shadow-xl dark:border-neutral-700 dark:bg-neutral-900 ${panelClassName}`}
+        className={`max-h-full overflow-y-auto overscroll-contain rounded-lg border border-neutral-200 bg-white p-4 shadow-xl dark:border-neutral-700 dark:bg-neutral-900 ${panelClassName}`}
       >
         {children}
       </div>

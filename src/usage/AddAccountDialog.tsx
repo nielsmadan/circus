@@ -248,6 +248,7 @@ function useKeyForm(verb: AccountVerb, providerName: string) {
 }
 
 export interface AddAccountDialogProps {
+  readonly title: string;
   readonly providers: readonly ProviderSetup[];
   readonly onAdd: (
     request: UsageAccountAddRequest,
@@ -259,7 +260,7 @@ export interface AddAccountDialogProps {
 }
 
 export function AddAccountDialog(props: AddAccountDialogProps): ReactElement {
-  const { providers, onAdd, onOpenConsole, onSignIn, onClose } = props;
+  const { title, providers, onAdd, onOpenConsole, onSignIn, onClose } = props;
   const choices = addChoices(providers);
   const [choiceId, setChoiceId] = useState(choices[0]?.id ?? '');
   const [label, setLabel] = useState('');
@@ -303,7 +304,7 @@ export function AddAccountDialog(props: AddAccountDialogProps): ReactElement {
 
   if (choice === null || setup === null) {
     return (
-      <DialogFrame title="Add an account" onClose={onClose}>
+      <DialogFrame title={title} onClose={onClose}>
         <p className="text-sm opacity-80">No accounts of this kind can be added yet.</p>
         <div className="mt-4 flex justify-end">
           <button type="button" onClick={onClose} className={SECONDARY_CLASS}>
@@ -350,7 +351,7 @@ export function AddAccountDialog(props: AddAccountDialogProps): ReactElement {
   const labels = Object.fromEntries(choices.map((candidate) => [candidate.id, candidate.label]));
 
   return (
-    <DialogFrame title="Add an account" initialFocus={labelRef} onClose={close}>
+    <DialogFrame title={title} initialFocus={labelRef} onClose={close}>
       <form onSubmit={onSubmit} className="flex flex-col gap-3">
         <Choices<string>
           label="Provider"

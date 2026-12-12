@@ -35,7 +35,7 @@ export const StatusBar = memo(function StatusBar({
     <footer
       role="status"
       aria-label="Workspace status"
-      className="flex h-7 shrink-0 items-center gap-4 border-t border-neutral-200 px-3 text-xs opacity-80 dark:border-neutral-800"
+      className="flex h-7 shrink-0 items-center gap-4 border-t border-[#d6dfd8] bg-[#f3f6f3] px-3 text-xs text-[#43584b] dark:border-[#2e3936] dark:bg-[#171e20] dark:text-[#c0cdc6]"
     >
       {parts.map((part) => (
         <span key={part} className="truncate">

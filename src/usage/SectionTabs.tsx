@@ -1,5 +1,6 @@
 import type { KeyboardEvent, ReactElement } from 'react';
 import { arrowStep } from './controls';
+import { ARIA_SELECTED_FILL } from '../ui/colors';
 
 export const SECTIONS = ['Local', 'Subscription', 'Token'] as const;
 export type Section = (typeof SECTIONS)[number];
@@ -36,7 +37,7 @@ export function SectionTabs({ section, onSection }: SectionTabsProps): ReactElem
           aria-controls={`usage-panel-${candidate}`}
           tabIndex={candidate === section ? 0 : -1}
           onClick={() => onSection(candidate)}
-          className="rounded px-2 py-1 text-sm aria-selected:bg-blue-500/15 aria-selected:font-medium"
+          className={`rounded px-2 py-1 text-sm aria-selected:font-medium ${ARIA_SELECTED_FILL}`}
         >
           {candidate}
         </button>

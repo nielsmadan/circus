@@ -1,8 +1,9 @@
 import type { ReactElement } from 'react';
-import { expect, waitFor, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { App } from '../App';
 import type { MemoryApi } from '../dev/memoryApi';
 import { createFakeWorld, type FakeWorldConfig } from '../dev/fakeWorld';
+import type { WorkspaceDestination } from '../workspace';
 
 export const SELECTED_ROW = 'claude-code:s0';
 
@@ -36,6 +37,18 @@ export async function settled(canvasElement: HTMLElement): Promise<void> {
     },
     { timeout: 5000 },
   );
+}
+
+export async function goTo(
+  canvasElement: HTMLElement,
+  destination: WorkspaceDestination,
+): Promise<void> {
+  await settled(canvasElement);
+  const page = within(canvasElement);
+  const drawer = page.queryByRole('button', { name: /^Navigation$/ });
+  if (drawer !== null) await userEvent.click(drawer);
+  const nav = page.getByRole('navigation', { name: 'Workspace' });
+  await userEvent.click(within(nav).getByRole('button', { name: destination }));
 }
 
 export function findRow(canvasElement: HTMLElement, id = SELECTED_ROW): Promise<HTMLElement> {

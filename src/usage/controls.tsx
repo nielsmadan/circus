@@ -1,5 +1,6 @@
 import { useId, type KeyboardEvent, type ReactElement } from 'react';
 import { AUTO_REFRESH_CHOICES, AUTO_REFRESH_LABELS, type AutoRefresh } from './autoRefresh';
+import { ARIA_CHECKED_FILL } from '../ui/colors';
 
 export const ACTION_CLASS =
   'shrink-0 rounded border border-neutral-300 px-2 py-0.5 text-xs disabled:opacity-50 dark:border-neutral-700';
@@ -60,7 +61,7 @@ export function Choices<T extends string | number>({
             aria-checked={option === value}
             tabIndex={option === value ? 0 : -1}
             onClick={() => onChange(option)}
-            className="border-l border-neutral-300 px-2 py-0.5 text-xs first:border-l-0 aria-checked:bg-neutral-800 aria-checked:text-white dark:border-neutral-700 dark:aria-checked:bg-neutral-200 dark:aria-checked:text-neutral-900"
+            className={`border-l border-neutral-300 px-2 py-0.5 text-xs first:border-l-0 dark:border-neutral-700 ${ARIA_CHECKED_FILL}`}
           >
             {labels[option]}
           </button>

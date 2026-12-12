@@ -3,6 +3,7 @@ import type { AgentInfo } from '../api/types';
 import { agentPickerContext } from '../shortcuts/contexts';
 import { useShortcutContext } from '@shortcutkit/react';
 import { Modal } from '../ui/Modal';
+import { FOCUS_FILL } from '../ui/colors';
 
 export interface AgentPickerProps {
   readonly projectLabel: string;
@@ -36,7 +37,7 @@ export function AgentPicker(props: AgentPickerProps): ReactElement {
               type="button"
               ref={agent.source === focusSource ? focusRef : undefined}
               onClick={() => onPick(agent)}
-              className="w-full rounded px-2 py-1.5 text-left text-sm hover:bg-neutral-500/10 focus:bg-blue-500/15 focus:outline-none"
+              className={`w-full rounded px-2 py-1.5 text-left text-sm hover:bg-neutral-500/10 focus:outline-none ${FOCUS_FILL}`}
             >
               {agent.agent}
             </button>

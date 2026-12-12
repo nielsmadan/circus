@@ -98,3 +98,30 @@ describe('SessionList selection', () => {
     ]);
   });
 });
+
+describe('SessionList rows', () => {
+  const rowText = (overrides: Parameters<typeof makeRow>[0]) => {
+    const { getByRole } = render(
+      <SessionList {...props({ rows: [makeRow({ id: 'r0', ...overrides })], viewport: 600 })} />,
+    );
+    return getByRole('option');
+  };
+
+  it('shows the first badge and counts the rest, naming them for screen readers', () => {
+    const option = rowText({ badges: ['drifted', 'harvested', 'finishing'] });
+    const more = within(option).getByTitle('drifted, harvested, finishing');
+    expect(more).toHaveTextContent('+2also harvested, finishing');
+    expect(more.previousElementSibling).toHaveAttribute('title', 'drifted');
+  });
+
+  it('shows a status chip for a classified row', () => {
+    expect(within(rowText({ status: 'finished' })).getByTitle('finished')).toHaveTextContent(
+      'finished',
+    );
+  });
+
+  it('starts the second line with the project for an unclassified row', () => {
+    const option = rowText({ status: 'unclassified' });
+    expect(within(option).getByTitle('proj-00').previousElementSibling).toBeNull();
+  });
+});

@@ -16,6 +16,7 @@ import { inboxListContext, readerMoreContext, type InboxListAction } from '../sh
 import type { QueueDestination, ReaderSelection, ReadingPaneProps } from '../workspace';
 import { offers } from './derive';
 import { KeepFocusButton } from './KeepFocusButton';
+import { FOCUS_RING, MUTED_TEXT, PRIMARY_FILL, SECONDARY_OUTLINE } from '../ui/colors';
 
 const LABELS = {
   harvestArchive: 'Harvest & archive',
@@ -34,12 +35,7 @@ type SessionAction = keyof typeof LABELS;
 const PARKED_ACTIONS: readonly SessionAction[] = ['unkeep', 'wake'];
 const MORE_ACTIONS: readonly SessionAction[] = ['archive', 'delete', 'keep', 'keepGoing'];
 const SINGLE_ONLY: readonly SessionAction[] = ['harvestArchive', 'resume'];
-const BUTTON =
-  'inline-flex min-w-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#517765] disabled:opacity-45 dark:focus-visible:outline-[#9bbca7]';
-const SECONDARY =
-  'border border-[#cbd8ce] enabled:hover:bg-[#eff5f0] dark:border-[#3a4943] dark:enabled:hover:bg-[#202d27]';
-const PRIMARY =
-  'border border-transparent bg-[#315845] font-medium text-white enabled:hover:bg-[#264938] dark:bg-[#adc8b7] dark:text-[#14261d] dark:enabled:hover:bg-[#bfd5c7]';
+const BUTTON = `inline-flex min-w-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm whitespace-nowrap disabled:opacity-45 ${FOCUS_RING}`;
 const OVERFLOW =
   'w-full justify-between text-left enabled:hover:bg-[#eff5f0] dark:enabled:hover:bg-[#202d27]';
 
@@ -79,7 +75,8 @@ const ActionButton = memo(function ActionButton({
   readonly onAction: (action: InboxListAction) => void;
 }): ReactElement {
   const shortcut = useShortcuts(inboxListContext, action).labels[0];
-  const style = kind === 'primary' ? PRIMARY : kind === 'secondary' ? SECONDARY : OVERFLOW;
+  const style =
+    kind === 'primary' ? PRIMARY_FILL : kind === 'secondary' ? SECONDARY_OUTLINE : OVERFLOW;
   return (
     <KeepFocusButton
       disabled={disabled}
@@ -193,7 +190,7 @@ export const SessionActions = memo(function SessionActions({
       )}
       {only !== undefined && (
         <p
-          className="truncate text-xs text-[#56685f] dark:text-[#aebfb5]"
+          className={`truncate text-xs ${MUTED_TEXT}`}
           title={`${only.label} · ${only.project_label} · ${only.session_id}`}
         >
           Actions for <span className="font-semibold">{only.label}</span>
@@ -236,7 +233,7 @@ export const SessionActions = memo(function SessionActions({
               setDisclosure(open ? null : { targets, queue: activeQueue });
             }}
             onKeyDown={preventRepeatedActivation}
-            className={`${BUTTON} ${SECONDARY}`}
+            className={`${BUTTON} ${SECONDARY_OUTLINE}`}
           >
             More <span aria-hidden="true">▾</span>
           </button>
@@ -269,10 +266,7 @@ export const SessionActions = memo(function SessionActions({
                         onAction={onMoreAction}
                       />
                     ))}
-                    <p
-                      id={singleOnlyId}
-                      className="px-2.5 py-1 text-xs text-[#56685f] dark:text-[#aebfb5]"
-                    >
+                    <p id={singleOnlyId} className={`px-2.5 py-1 text-xs ${MUTED_TEXT}`}>
                       Harvest and resume work on one session at a time.
                     </p>
                   </>

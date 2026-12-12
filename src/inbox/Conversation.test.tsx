@@ -279,6 +279,8 @@ describe('reading-pane conversation', () => {
     fireEvent.click(summary);
     expect(within(diagnostic).getByText(message, { normalizer: (text) => text })).toBeVisible();
     await user.tab();
+    expect(within(conversation()).getByRole('button', { name: 'Retry' })).toHaveFocus();
+    await user.tab();
     expect(screen.getByRole('button', { name: 'Session details' })).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(screen.getByRole('group', { name: 'Session metadata' })).toBeVisible();
@@ -339,7 +341,64 @@ describe('reading-pane conversation', () => {
     expect(tailCalls().at(-1)).toContain(id(11));
   });
 
-  it('renders a long tail as content-visibility chunks that join back to the text', async () => {
+  it('re-requests a failed conversation from its Retry button', async () => {
+    await renderInbox();
+    await advance();
+    await act(async () => {
+      held[0]?.reply.reject(circusError('timeout', 'rl data export timed out'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const calls = tailCalls().length;
+
+    act(() => {
+      fireEvent.click(within(conversation()).getByRole('button', { name: 'Retry' }));
+    });
+    await advance();
+
+    expect(tailCalls()).toHaveLength(calls + 1);
+    expect(tailCalls().at(-1)).toContain(id(0));
+    expect(conversation()).toHaveFocus();
+    await land(1);
+    expect(transcript()).toBe(`tail of ${id(0)}`);
+  });
+
+  it('labels each turn of an rl tail with its role', async () => {
+    await renderInbox();
+    await advance();
+    const text =
+      '## USER\n\nWhy is it slow?\n\n## ASSISTANT\n\nThe cache was cold.\n_(tools: Read)_\n';
+    const call = held[0];
+    await act(async () => {
+      call?.reply.resolve(tailsFor(makeList(ROWS), call.ids, { [id(0)]: { text } }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(within(conversation()).getByRole('article', { name: 'User' })).toHaveTextContent(
+      'UserWhy is it slow?',
+    );
+    expect(within(conversation()).getByRole('article', { name: 'Assistant' })).toHaveTextContent(
+      'AssistantThe cache was cold.Tools: Read',
+    );
+  });
+
+  it('defers off-screen layout only for the chunks of a long segment', async () => {
+    await renderInbox();
+    await advance();
+    const long = Array.from({ length: 100 }, (_, n) => `${n} ${'x'.repeat(76)}`).join('\n');
+    const text = `## USER\n\nhi\n\n## ASSISTANT\n\n${long}\n\n## USER\n\nthanks\n`;
+    const call = held[0];
+    await act(async () => {
+      call?.reply.resolve(tailsFor(makeList(ROWS), call.ids, { [id(0)]: { text } }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    const deferred = [...conversation().querySelectorAll('pre')].map(
+      (pre) => pre.style.contentVisibility,
+    );
+    expect(deferred).toEqual(['', 'auto', 'auto', '']);
+  });
+
+  it('renders a long tail as content-visibility chunks that join back to the trimmed text', async () => {
     await renderInbox();
     await advance();
     const text = Array.from(
@@ -355,7 +414,7 @@ describe('reading-pane conversation', () => {
 
     const chunks = [...conversation().querySelectorAll('pre')];
     expect(chunks.length).toBeGreaterThanOrEqual(5);
-    expect(chunks.map((pre) => pre.textContent).join('')).toBe(text);
+    expect(chunks.map((pre) => pre.textContent).join('')).toBe(text.trimEnd());
     chunks.slice(0, -1).forEach((pre) => expect(pre.style.contentVisibility).toBe('auto'));
     expect(chunks.at(-1)?.style.contentVisibility).toBe('');
   });
@@ -448,6 +507,14 @@ describe('reading-pane conversation', () => {
     expect(within(conversation()).getByText('Couldn’t refresh the conversation')).toBeVisible();
     expect(detailOf('rl data export timed out')).toBeInTheDocument();
     expect(transcript()).toBe(`tail of ${id(0)}`);
+
+    const calls = tailCalls().length;
+    act(() => {
+      fireEvent.click(within(conversation()).getByRole('button', { name: 'Retry' }));
+    });
+    await advance();
+    expect(tailCalls()).toHaveLength(calls + 1);
+    expect(tailCalls().at(-1)).toContain(id(0));
   });
 
   it('measures select-to-pane once per keypress when the selected tail is replaced', async () => {

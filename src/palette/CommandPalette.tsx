@@ -26,6 +26,7 @@ import {
 } from '../shortcuts/contexts';
 import { useShortcutContext, useRegistry, useRegistrySnapshot } from '@shortcutkit/react';
 import { captureFocusReturn, restoreFocus } from '../ui/useModalFocus';
+import { ARIA_SELECTED_FILL } from '../ui/colors';
 
 export interface PaletteProps {
   readonly open: boolean;
@@ -189,7 +190,7 @@ function PaletteBody({ onClose }: { readonly onClose: () => void }): ReactElemen
                     : undefined
                 }
                 onClick={() => run(item)}
-                className="flex cursor-pointer items-center gap-3 px-4 py-2 text-sm aria-selected:bg-blue-500/15"
+                className={`flex cursor-pointer items-center gap-3 px-4 py-2 text-sm ${ARIA_SELECTED_FILL}`}
               >
                 <span className="flex-1">{item.entry.displayName}</span>
                 <span className="text-xs opacity-60">{item.group}</span>
