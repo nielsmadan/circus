@@ -902,7 +902,7 @@ export function InboxView({
             list={list}
             installingPresence={presence.installing}
             onInstallPresence={onInstallPresence}
-            loadError={loadError === null ? null : loadError.message}
+            loadError={loadError === null ? null : errorDetail(loadError)}
             onRetry={onRetryList}
           />
           <section

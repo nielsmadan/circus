@@ -38,7 +38,7 @@ function Banner({
         {detail !== null && (
           <details className="mt-0.5 text-xs opacity-70">
             <summary className="cursor-default">Details</summary>
-            <p className="whitespace-pre-wrap wrap-anywhere">{detail}</p>
+            <p className="max-h-40 overflow-y-auto whitespace-pre-wrap wrap-anywhere">{detail}</p>
           </details>
         )}
       </div>

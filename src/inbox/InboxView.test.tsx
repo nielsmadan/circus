@@ -1276,6 +1276,24 @@ describe('InboxView banners and load states', () => {
     },
   );
 
+  it('shows the error output of a failed load in its details', async () => {
+    const crash: CircusError = {
+      ...circusError('failed', 'it exited with code 1'),
+      exit_code: 1,
+      stderr_tail: "AttributeError: 'list' object has no attribute 'get'",
+    };
+    await renderInbox(makeList([]), (fake) => {
+      fake.fail('list', crash);
+      fake.fail('scan', crash);
+    });
+    const detail = within(screen.getByRole('alert')).getByText(/AttributeError/, {
+      selector: 'details p',
+    });
+    expect(detail.textContent).toBe(
+      "it exited with code 1\nAttributeError: 'list' object has no attribute 'get'",
+    );
+  });
+
   it.each(['Inbox', 'Overview'])('offers Retry for a load error on %s', async (name) => {
     const list = makeList([], { home: makeHome() });
     await renderInbox(list, (fake) => {
