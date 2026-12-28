@@ -1,0 +1,16 @@
+[project]
+workspace = "pnpm"
+loader = "none"
+
+[apps.web]
+path = "."
+profile = "vite"
+resources = ["WEB_DEV_PORT", "STORYBOOK_PORT"]
+
+[resources.WEB_DEV_PORT]
+type = "port"
+range = [1420, 1499]
+
+[resources.STORYBOOK_PORT]
+type = "port"
+range = [6006, 6099]

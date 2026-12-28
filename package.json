@@ -20,7 +20,7 @@
     "check-all": "pnpm run format:check && pnpm run lint && pnpm run type-check",
     "test": "TZ=Europe/Berlin vitest run --exclude 'src/**/*.perf.test.{ts,tsx}' && TZ=Europe/Berlin vitest run --no-file-parallelism perf.test",
     "test:watch": "TZ=Europe/Berlin vitest",
-    "storybook": "storybook dev --port 6006 --host 127.0.0.1 --no-open",
+    "storybook": "storybook dev --port ${STORYBOOK_PORT:-6006} --host 127.0.0.1 --no-open",
     "build-storybook": "storybook build --output-dir storybook-static"
   },
   "dependencies": {

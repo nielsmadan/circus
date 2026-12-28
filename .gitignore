@@ -19,3 +19,5 @@ src-tauri/gen/schemas/
 /.claude/skills/review-typescript/
 /.agents/skills/review-typescript/
 storybook-static/
+splashdown.env
+splashdown.local.toml

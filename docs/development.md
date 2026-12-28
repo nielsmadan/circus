@@ -8,6 +8,23 @@
 
 ShortcutKit is installed directly from GitHub using Git subdirectory dependencies in `package.json`, all pinned to the same full commit. `pnpm-lock.yaml` records the revision and archive integrity for local and CI installs. The pinned revision ships TypeScript sources without built `dist/` files, so `vite.config.ts` aliases and `tsconfig.json` paths target each installed `src/index.ts`. TypeScript also includes core’s ambient timer declarations from `src/globals.d.ts`. Vite compiles the packages as part of Circus and deduplicates the shared runtimes. Both doctor commands verify the source entries. To upgrade, change all three Git pins together, regenerate the lockfile with `pnpm install`, and run `just check`.
 
+### Per-checkout dev ports (optional, Splashdown)
+
+By default, Vite and Tauri dev listen on `127.0.0.1:1420` and Storybook listens on `127.0.0.1:6006`. All dev commands work without Splashdown.
+
+To avoid port collisions across parallel worktrees, the repo includes an opt-in [`splashdown.toml`](../splashdown.toml) that allocates per-checkout `WEB_DEV_PORT` (`1420`–`1499`) and `STORYBOOK_PORT` (`6006`–`6099`) into `splashdown.env`:
+
+```sh
+splash sync
+set -a; source splashdown.env; set +a
+```
+
+With those variables exported (or loaded by `mise`/`direnv`):
+
+- `pnpm dev` and `pnpm dev:fake` bind Vite and HMR to `127.0.0.1:$WEB_DEV_PORT`.
+- `just storybook` (and `pnpm run storybook`) binds Storybook to `127.0.0.1:$STORYBOOK_PORT`.
+- `just sandbox` (and `just run`) passes a dev-only `--config` override to `pnpm tauri dev` that aligns `build.devUrl` and `app.security.devCsp` with `127.0.0.1:$WEB_DEV_PORT`, leaving production `csp` in `src-tauri/tauri.conf.json` unchanged.
+
 ## The sandbox world
 
 `just sandbox` and `just test-smoke` source `scripts/sandbox-env.sh`, which builds a synthetic world under `.local/sandbox/world` with the pinned release's `python -m ringleader.devtools.gui_world` and exports its environment. `scripts/fetch-ringleader.sh` stages the release once into `.cache/ringleader/<version>/` (the wheel and `contract-golden.tar.gz` checked against the `sha256` and `golden_sha256` pinned in `ringleader.json`, plus a venv with the wheel installed); `CIRCUS_RINGLEADER_DIR` (absolute or relative; the script resolves it) replaces it with another staged directory, such as `just stage-ringleader`'s. The script aborts unless every world variable (`XDG_DATA_HOME`, `XDG_STATE_HOME`, `SESSION_TRACKER_PROJECTS_DIR`, `CODEX_SESSIONS_DIR`, `PI_SESSIONS_DIR`, `FACTORY_HOME_OVERRIDE`, `RINGLEADER_CLAUDE_SETTINGS`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `RINGLEADER_USAGE_SECRET_FILE`) lies under the world root and `PATH` starts with the world's `bin/`. It also unsets the provider credentials (`CLAUDE_CODE_OAUTH_TOKEN`, `OPENROUTER_API_KEY`, `OPENROUTER_MANAGEMENT_KEY`, `FACTORY_API_KEY`, `OPENCODE_API_KEY`) and `RINGLEADER_USAGE_SECRET_FILE`, then defaults `RINGLEADER_USAGE_SECRET_FILE` to `usage-secrets.json` in the world when the world sets none, so account commands write a world file, not the Keychain.
