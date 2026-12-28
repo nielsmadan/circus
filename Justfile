@@ -97,15 +97,16 @@ test: ensure-dist test-scripts
     @pnpm test
     @cargo test --locked --manifest-path {{manifest}}
 
-# Test the sandbox environment, screenshot replay and design catalog scripts.
+# Test the sandbox environment, tauri-dev wrapper, screenshot replay and design catalog scripts.
 test-scripts:
     @bash scripts/sandbox-env-test.sh
+    @bash scripts/tauri-dev-test.sh
     @python3 -B -m unittest discover -v -s scripts/design
 
 build:
     @pnpm run build
 
-# Serve the Storybook design catalog on 127.0.0.1:6006.
+# Serve the Storybook design catalog on 127.0.0.1:${STORYBOOK_PORT:-6006}.
 storybook:
     @pnpm run storybook
 
@@ -132,14 +133,14 @@ check:
 
 # Run the app against your live sessions through the installed rl.
 run: ensure-dist
-    @pnpm tauri dev
+    @bash scripts/tauri-dev.sh
 
 # Run the app against a freshly built synthetic world (never live data).
 sandbox: ensure-dist
     #!/usr/bin/env bash
     set -euo pipefail
     source scripts/sandbox-env.sh
-    pnpm tauri dev
+    bash scripts/tauri-dev.sh
 
 # Stage the pinned ringleader release (or $CIRCUS_RINGLEADER_DIR) and print its directory.
 [private]
