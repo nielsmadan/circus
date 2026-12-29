@@ -21,3 +21,7 @@ src-tauri/gen/schemas/
 storybook-static/
 splashdown.env
 splashdown.local.toml
+/.claude/skills/design-review/
+/.agents/skills/design-review/
+/.claude/skills/design-workbench/
+/.agents/skills/design-workbench/
