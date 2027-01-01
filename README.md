@@ -55,3 +55,7 @@ Environment variables: `CIRCUS_RL` (command line, wins over settings), `CIRCUS_E
 - Sandbox world, fake harness, screenshot replay, performance procedure and native QA checklist. [Development](docs/development.md)
 - Storybook design catalog: screens, states, fixtures, coverage and how to find a past design. [Design workbench](docs/design/workbench.md)
 - Rules for coding agents, generated into the untracked `AGENTS.md`. [Agent instructions](loadout/instructions/main.md)
+
+## License
+
+[MIT](LICENSE)
