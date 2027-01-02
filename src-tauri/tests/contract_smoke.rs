@@ -439,6 +439,7 @@ fn usage_json_contract_against_the_sandbox_world() {
     );
     assert_eq!(unknown["code"], "unknown_account", "{unknown}");
 
+    let initial_visible: Vec<String> = listed.iter().map(|account| text(account, "id")).collect();
     let hidden = json(
         &rl.usage_account_remove(&UsageAccountRequest {
             id: claude_id.clone(),
@@ -451,7 +452,12 @@ fn usage_json_contract_against_the_sandbox_world() {
         .iter()
         .map(|account| text(account, "id"))
         .collect();
-    assert_eq!(visible, std::slice::from_ref(&team_id), "{visible:?}");
+    let expected_hidden: Vec<String> = initial_visible
+        .iter()
+        .filter(|id| *id != &claude_id)
+        .cloned()
+        .collect();
+    assert_eq!(visible, expected_hidden, "{visible:?}");
     let with_hidden = accounts(&rl, true);
     assert_eq!(
         account_with(&with_hidden, "claude", "detected")["hidden"],
@@ -470,5 +476,5 @@ fn usage_json_contract_against_the_sandbox_world() {
         .iter()
         .map(|account| text(account, "id"))
         .collect();
-    assert_eq!(restored, [claude_id, team_id], "{restored:?}");
+    assert_eq!(restored, initial_visible, "{restored:?}");
 }

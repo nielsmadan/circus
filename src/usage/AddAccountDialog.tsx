@@ -40,6 +40,7 @@ const FALLBACK_FIELDS: readonly SetupField[] = [
 const CONSOLE_STEPS: Readonly<Partial<Record<KnownProvider, string>>> = {
   droid: 'Open Factory’s console and create an API key. It starts with fk-.',
   'opencode-go': 'Open the OpenCode console and create an API key.',
+  'vercel-token-pass': 'Open Vercel’s AI Gateway API keys and create a key.',
   openrouter:
     'Open OpenRouter’s key settings. An API key shows what that key spent; a management key also shows your account’s activity and credits. Add either or both.',
 };

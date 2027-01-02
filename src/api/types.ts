@@ -437,7 +437,14 @@ export type UsageGrouping = 'project' | 'repo' | 'model' | 'day' | 'session' | '
 export type ReportMode = 'cached' | 'default' | 'refresh';
 export type TokenReport = 'all' | 'key' | 'activity' | 'credits';
 
-const KNOWN_PROVIDERS = ['claude', 'codex', 'droid', 'opencode-go', 'openrouter'] as const;
+const KNOWN_PROVIDERS = [
+  'claude',
+  'codex',
+  'droid',
+  'opencode-go',
+  'vercel-token-pass',
+  'openrouter',
+] as const;
 export type KnownProvider = (typeof KNOWN_PROVIDERS)[number];
 const KNOWN_CREDENTIALS = ['claude_profile', 'codex_home', 'token', 'environment'] as const;
 export type KnownCredential = (typeof KNOWN_CREDENTIALS)[number];

@@ -1,11 +1,11 @@
 {
   "ringleader": {
     "repository": "nielsmadan/ringleader",
-    "version": "0.6.0",
-    "commit": "d798a82bea39d8d9be474f101ebcd83fba7af58f",
+    "version": "0.13.0",
+    "commit": "42ab210c977b0cedef22ceb7245635d19748e331",
     "assets": {
-      "ringleader-{version}-py3-none-any.whl": "sha256:d28818acf399fc632f01fc7380ac11d54bacd887d9706158adcd82bc6b030556",
-      "contract-golden.tar.gz": "sha256:4d3f3d687391b7c17fd78c2d018c3bd3e0b72b8aab4c37e31ab85c1b09dabd9e"
+      "ringleader-{version}-py3-none-any.whl": "sha256:4645d77443fa29971242cb82ca96456fa2a865c4de53c8f610f82e4a0b00ac3b",
+      "contract-golden.tar.gz": "sha256:717ff6ce4d1c6a68990f8fafea7aace46b2600cf979c8897b91efd5ff258c257"
     },
     "files": [
       "ringleader.json",

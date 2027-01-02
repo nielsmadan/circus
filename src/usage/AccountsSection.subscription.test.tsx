@@ -47,6 +47,14 @@ const FACTORY = makeAccount({
   credential: 'token',
   created_at: '2026-11-20T09:00:00+00:00',
 });
+const VERCEL = makeAccount({
+  id: 'b2c3d4e5f6071829',
+  label: 'Vercel key',
+  provider: 'vercel-token-pass',
+  origin: 'added',
+  credential: 'token',
+  created_at: '2026-11-20T09:00:00+00:00',
+});
 const STRANGER = makeAccount({
   id: 'cursor-1234567890ab',
   label: 'Cursor',
@@ -104,6 +112,61 @@ describe('AccountsSection subscription cards', () => {
     expect(codex.getByText('Resets in 1h')).toBeInTheDocument();
     expect(codex.getByText('Resets in 3d 21h')).toBeInTheDocument();
     expect(codex.getByText(/^As of /)).toBeInTheDocument();
+  });
+
+  it('shows Vercel Token Pass with an unknown percent when granted is absent', async () => {
+    reports.set(
+      VERCEL.id,
+      makeReport(VERCEL, [
+        makeResult(VERCEL, {
+          cached: true,
+          data: makeSubscriptionData({
+            plan: 'Token Pass',
+            windows: [
+              {
+                key: 'rolling',
+                label: '5-hour',
+                used_percent: 36,
+                duration_minutes: 300,
+                resets_at: '2026-11-28T14:00:00+00:00',
+              },
+              {
+                key: 'monthly',
+                label: 'Monthly',
+                used_percent: null,
+                duration_minutes: null,
+                resets_at: '2026-12-16T12:00:00+00:00',
+              },
+            ],
+          }),
+        }),
+      ]),
+    );
+    await renderSection([VERCEL]);
+    const vercel = within(card('Vercel key'));
+    expect(vercel.getByText('Vercel Token Pass · Token Pass')).toBeInTheDocument();
+    expect(vercel.getByRole('meter', { name: '5-hour' })).toHaveAttribute('aria-valuenow', '36');
+    const monthly = vercel.getByRole('meter', { name: 'Monthly' });
+    expect(monthly).toHaveAttribute('aria-valuetext', 'Unknown');
+    expect(monthly.getAttribute('aria-valuenow')).toBeNull();
+    expect(vercel.getByText('—')).toBeInTheDocument();
+  });
+
+  it('shows Vercel Token Pass without limits when no pass is active', async () => {
+    reports.set(
+      VERCEL.id,
+      makeReport(VERCEL, [
+        makeResult(VERCEL, {
+          cached: true,
+          data: makeSubscriptionData({ plan: null, windows: [] }),
+        }),
+      ]),
+    );
+    await renderSection([VERCEL]);
+    const vercel = within(card('Vercel key'));
+    expect(vercel.getByText('Vercel Token Pass')).toBeInTheDocument();
+    expect(vercel.getByText('No limits reported for this account.')).toBeInTheDocument();
+    expect(vercel.queryAllByRole('meter')).toEqual([]);
   });
 
   it('marks an old Claude capture and its elapsed windows and says when it refreshes', async () => {
@@ -358,7 +421,12 @@ describe('AccountsSection subscription account changes', () => {
   it('offers only subscription providers, with steps and a console button', async () => {
     await renderSection([CLAUDE]);
     const dialog = await openAdd();
-    expect(providerNames(dialog)).toEqual(['Codex', 'Droid (Factory)', 'OpenCode Go']);
+    expect(providerNames(dialog)).toEqual([
+      'Codex',
+      'Droid (Factory)',
+      'OpenCode Go',
+      'Vercel Token Pass',
+    ]);
     expect(
       dialog.getByText(
         'After you add it: Choose Sign in and a terminal window opens to sign in to Codex.',
@@ -381,6 +449,16 @@ describe('AccountsSection subscription account changes', () => {
     expect(key).toHaveAttribute('autocomplete', 'off');
     expect(key).toHaveAttribute('autocorrect', 'off');
     expect(key).toHaveAttribute('spellcheck', 'false');
+    fireEvent.click(dialog.getByRole('radio', { name: 'Vercel Token Pass' }));
+    expect(
+      dialog.getByText('Open Vercel’s AI Gateway API keys and create a key.'),
+    ).toBeInTheDocument();
+    expect(dialog.getByLabelText('Vercel AI Gateway API key')).toHaveAttribute('type', 'password');
+    fireEvent.click(dialog.getByRole('button', { name: 'Open console' }));
+    await settle();
+    expect(api.argsOf('openUrl').at(-1)).toEqual([
+      'https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys',
+    ]);
   });
 
   it('adds a key account, closes and refreshes its card', async () => {

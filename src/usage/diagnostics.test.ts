@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeAccount, makeDiagnostic, makeResult } from '../test/fixtures';
 import {
+  displayName,
   isKnownAccount,
   isValidLabel,
   momentText,
@@ -86,6 +87,22 @@ describe('resultProblem', () => {
     expect(resultProblem(makeDiagnostic('http_timeout'), stranger, NOW).text).toBe(
       'The provider took too long to answer.',
     );
+  });
+
+  it('uses Vercel Token Pass as display name and Vercel as service name', () => {
+    const vercel = makeAccount({
+      id: 'b2c3d4e5f6071829',
+      label: 'Vercel key',
+      provider: 'vercel-token-pass',
+      origin: 'added',
+      credential: 'token',
+    });
+    expect(isKnownAccount(vercel)).toBe(true);
+    expect(displayName('vercel-token-pass', [])).toBe('Vercel Token Pass');
+    expect(resultProblem(makeDiagnostic('auth_denied'), vercel, NOW)).toMatchObject({
+      text: 'Vercel didn’t accept this key.',
+      action: 'replace_key',
+    });
   });
 });
 
