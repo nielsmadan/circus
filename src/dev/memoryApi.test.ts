@@ -581,6 +581,7 @@ describe('createMemoryApi usage', () => {
       ['codex', 'Codex', 'detected', 'codex_home'],
       ['codex', 'Second home', 'added', 'codex_home'],
       ['droid', 'Factory key', 'added', 'token'],
+      ['vercel-token-pass', 'Vercel key', 'added', 'token'],
       ['openrouter', 'OpenRouter (environment)', 'detected', 'environment'],
       ['openrouter', 'Team key', 'added', 'token'],
     ]);
@@ -589,8 +590,30 @@ describe('createMemoryApi usage', () => {
       'codex',
       'droid',
       'opencode-go',
+      'vercel-token-pass',
       'openrouter',
     ]);
+  });
+
+  it('reports Vercel Token Pass with a null monthly percent when granted is absent', async () => {
+    const id = await idOf('Vercel key');
+    const [result] = (await run(api.usageSubscription({ account: id, mode: 'cached' }))).results;
+    expect(result).toMatchObject({
+      status: 'ok',
+      cached: true,
+      data: {
+        plan: 'Token Pass',
+        windows: [
+          expect.objectContaining({ key: 'rolling', label: '5-hour', used_percent: 36 }),
+          expect.objectContaining({
+            key: 'monthly',
+            label: 'Monthly',
+            used_percent: null,
+            duration_minutes: null,
+          }),
+        ],
+      },
+    });
   });
 
   it('reports Claude from its capture, unchanged by a refresh', async () => {

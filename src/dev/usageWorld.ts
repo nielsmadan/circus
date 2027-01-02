@@ -46,6 +46,7 @@ const LOCAL_SOURCES = ['claude', 'codex', 'droid'];
 
 const CODEX_ID = 'codex-8a41d0c6e2b9';
 const DROID_ID = 'a1b2c3d4e5f60718';
+const VERCEL_ID = 'b2c3d4e5f6071829';
 const OPENROUTER_ID = 'openrouter-5c7e90ab1d34';
 const SECOND_CODEX_ID = '0f1e2d3c4b5a6978';
 const TEAM_ID = '9a8b7c6d5e4f3021';
@@ -92,6 +93,7 @@ export function seedUsageWorld(nowMs: number): UsageWorld {
         signed_in: false,
       }),
       account({ id: DROID_ID, label: 'Factory key', provider: 'droid' }),
+      account({ id: VERCEL_ID, label: 'Vercel key', provider: 'vercel-token-pass' }),
       account({
         id: OPENROUTER_ID,
         label: 'OpenRouter (environment)',
@@ -105,13 +107,21 @@ export function seedUsageWorld(nowMs: number): UsageWorld {
       [CLAUDE_ID]: at(90_000),
       [CODEX_ID]: at(20 * MINUTE_MS),
       [DROID_ID]: at(2 * HOUR_MS),
+      [VERCEL_ID]: at(15 * MINUTE_MS),
       [OPENROUTER_ID]: at(10 * MINUTE_MS),
     },
     serial: 0,
   };
 }
 
-const PROVIDER_ORDER = ['claude', 'codex', 'droid', 'opencode-go', 'openrouter'];
+const PROVIDER_ORDER = [
+  'claude',
+  'codex',
+  'droid',
+  'opencode-go',
+  'vercel-token-pass',
+  'openrouter',
+];
 
 function ordered(accounts: readonly Account[]): Account[] {
   const rank = (entry: Account) => PROVIDER_ORDER.indexOf(entry.provider);
@@ -308,7 +318,7 @@ function windowsFor(provider: string, nowMs: number): QuotaWindow[] {
   const window = (
     key: string,
     label: string,
-    percent: number,
+    percent: number | null,
     minutes: number | null,
     resetMs: number,
   ): QuotaWindow => ({
@@ -337,6 +347,11 @@ function windowsFor(provider: string, nowMs: number): QuotaWindow[] {
         window('weekly', 'Weekly', 48, 10_080, 4 * DAY_MS),
         window('monthly', 'Monthly', 30, null, 20 * DAY_MS),
       ];
+    case 'vercel-token-pass':
+      return [
+        window('rolling', '5-hour', 36, 300, 2 * HOUR_MS),
+        window('monthly', 'Monthly', null, null, 18 * DAY_MS),
+      ];
     default:
       return [
         window('five_hour', '5-hour', 42, 300, HOUR_MS),
@@ -346,7 +361,14 @@ function windowsFor(provider: string, nowMs: number): QuotaWindow[] {
 }
 
 function planFor(provider: string): string | null {
-  return { codex: 'pro', droid: 'Standard', 'opencode-go': 'Go' }[provider] ?? null;
+  return (
+    {
+      codex: 'pro',
+      droid: 'Standard',
+      'opencode-go': 'Go',
+      'vercel-token-pass': 'Token Pass',
+    }[provider] ?? null
+  );
 }
 
 function failure(code: string, retryAt: string | null = null): UsageDiagnostic {

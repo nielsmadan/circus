@@ -24,6 +24,7 @@ const DISPLAY_NAMES: Readonly<Record<KnownProvider, string>> = {
   codex: 'Codex',
   droid: 'Droid (Factory)',
   'opencode-go': 'OpenCode Go',
+  'vercel-token-pass': 'Vercel Token Pass',
   openrouter: 'OpenRouter',
 };
 
@@ -32,6 +33,7 @@ const SERVICE_NAMES: Readonly<Record<KnownProvider, string>> = {
   codex: 'Codex',
   droid: 'Factory',
   'opencode-go': 'OpenCode',
+  'vercel-token-pass': 'Vercel',
   openrouter: 'OpenRouter',
 };
 

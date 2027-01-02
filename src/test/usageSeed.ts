@@ -33,6 +33,14 @@ export function makeProviderSetups(): ProviderSetup[] {
       url: 'https://opencode.ai/auth',
     },
     {
+      provider: 'vercel-token-pass',
+      scope: 'subscription',
+      display_name: 'Vercel Token Pass',
+      credential: 'token',
+      fields: [{ name: 'api_key', label: 'Vercel AI Gateway API key', optional: false }],
+      url: 'https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys',
+    },
+    {
       provider: 'openrouter',
       scope: 'token',
       display_name: 'OpenRouter',

@@ -1,10 +1,10 @@
 {
   "repository": "nielsmadan/ringleader",
   "minimum": "0.2.0",
-  "latest": "0.6.0",
-  "wheel": "ringleader-0.6.0-py3-none-any.whl",
-  "sha256": "d28818acf399fc632f01fc7380ac11d54bacd887d9706158adcd82bc6b030556",
+  "latest": "0.13.0",
+  "wheel": "ringleader-0.13.0-py3-none-any.whl",
+  "sha256": "4645d77443fa29971242cb82ca96456fa2a865c4de53c8f610f82e4a0b00ac3b",
   "uv_version": "0.13.7",
   "uv_installer_sha256": "d263ee68314cf5bea36b08e6bd9e2c4563240d7adb73756cf33af5c199b92db4",
-  "golden_sha256": "4d3f3d687391b7c17fd78c2d018c3bd3e0b72b8aab4c37e31ab85c1b09dabd9e"
+  "golden_sha256": "717ff6ce4d1c6a68990f8fafea7aace46b2600cf979c8897b91efd5ff258c257"
 }

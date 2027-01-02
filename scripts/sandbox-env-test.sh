@@ -15,9 +15,9 @@ chmod +x "$T/rl/venv/bin/rl" "$T/it's/venv/bin/rl"
 cat > "$T/bin/fake-python" <<'PY'
 #!/usr/bin/env bash
 set -euo pipefail
-vars="XDG_DATA_HOME XDG_STATE_HOME SESSION_TRACKER_PROJECTS_DIR CODEX_SESSIONS_DIR PI_SESSIONS_DIR FACTORY_HOME_OVERRIDE RINGLEADER_CLAUDE_SETTINGS CLAUDE_CONFIG_DIR CODEX_HOME"
+vars="XDG_DATA_HOME XDG_STATE_HOME SESSION_TRACKER_PROJECTS_DIR CODEX_SESSIONS_DIR PI_SESSIONS_DIR FACTORY_HOME_OVERRIDE RINGLEADER_CLAUDE_SETTINGS RINGLEADER_ANTIGRAVITY_SETTINGS CLAUDE_CONFIG_DIR CODEX_HOME"
 if [ -n "${FAKE_GEN_SEEN:-}" ]; then
-  for var in CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY OPENROUTER_MANAGEMENT_KEY FACTORY_API_KEY OPENCODE_API_KEY RINGLEADER_USAGE_SECRET_FILE; do
+  for var in CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY OPENROUTER_MANAGEMENT_KEY FACTORY_API_KEY OPENCODE_API_KEY AI_GATEWAY_API_KEY RINGLEADER_USAGE_SECRET_FILE; do
     printf '%s=%s\n' "$var" "${!var-unset}"
   done > "$FAKE_GEN_SEEN"
 fi
@@ -83,6 +83,7 @@ expect_failure "a PATH without the world bin first is refused" badpath "$T/rl"
 expect_failure "a world without the .gui-world marker is refused" nomarker "$T/rl"
 expect_failure "a non-executable venv rl is refused" good "$T/norl"
 expect_failure "a secret file outside the world is refused" secretout "$T/rl"
+FAKE_GEN_OUTSIDE=RINGLEADER_ANTIGRAVITY_SETTINGS expect_failure "an Antigravity settings path outside the world is refused" good "$T/rl"
 FAKE_GEN_OUTSIDE=CLAUDE_CONFIG_DIR expect_failure "a Claude config dir outside the world is refused" good "$T/rl"
 FAKE_GEN_OUTSIDE=CODEX_HOME expect_failure "a Codex home outside the world is refused" good "$T/rl"
 out="$(run_case secretunset "$T/rl" 2>/dev/null)" || { echo "FAIL unset secret file: exited non-zero" >&2; exit 1; }
@@ -121,9 +122,9 @@ fi
 echo "ok   a relative release directory resolves to an absolute CIRCUS_RL"
 expect_failure "a missing release directory is refused" good "$T/missing"
 
-credentials="CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY OPENROUTER_MANAGEMENT_KEY FACTORY_API_KEY OPENCODE_API_KEY"
+credentials="CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY OPENROUTER_MANAGEMENT_KEY FACTORY_API_KEY OPENCODE_API_KEY AI_GATEWAY_API_KEY"
 out="$(cd "$T/work" && env CLAUDE_CODE_OAUTH_TOKEN=c OPENROUTER_API_KEY=o OPENROUTER_MANAGEMENT_KEY=m \
-  FACTORY_API_KEY=f OPENCODE_API_KEY=k RINGLEADER_USAGE_SECRET_FILE=/live/usage-secrets.json \
+  FACTORY_API_KEY=f OPENCODE_API_KEY=k AI_GATEWAY_API_KEY=v RINGLEADER_USAGE_SECRET_FILE=/live/usage-secrets.json \
   CIRCUS_RINGLEADER_DIR="$T/rl" FAKE_GEN_MODE=good FAKE_GEN_SEEN="$T/seen" \
   bash -c 'set -euo pipefail; source "$1/scripts/sandbox-env.sh"; for var in $2; do printf "%s=%s\n" "$var" "${!var-unset}"; done; printf "%s\n" "$RINGLEADER_USAGE_SECRET_FILE"' _ "$REPO" "$credentials" 2>/dev/null)" \
   || { echo "FAIL credentials: exited non-zero" >&2; exit 1; }

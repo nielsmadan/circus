@@ -5,7 +5,12 @@ use crate::process::{ProcessRunner, ProcessSpec};
 use crate::rl;
 
 pub const OPEN_URL_TIMEOUT: Duration = Duration::from_secs(15);
-pub const OPEN_URL_HOSTS: &[&str] = &["app.factory.ai", "opencode.ai", "openrouter.ai"];
+pub const OPEN_URL_HOSTS: &[&str] = &[
+    "app.factory.ai",
+    "opencode.ai",
+    "openrouter.ai",
+    "vercel.com",
+];
 const OPEN: &str = "/usr/bin/open";
 const URL_MAX_CHARS: usize = 2_048;
 const NOT_OPENED: &str = "The browser could not be opened.";
@@ -99,6 +104,7 @@ mod tests {
             "https://app.factory.ai/settings/api-keys",
             "https://opencode.ai/auth",
             "https://opencode.ai?x=1",
+            "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys",
         ];
         for url in urls {
             assert_eq!(open_url(&runner, url, false), Ok(()), "{url}");
@@ -124,6 +130,11 @@ mod tests {
             "https://evil.openrouter.ai/",
             "https://user@openrouter.ai/",
             "https://openrouter.ai:8443/",
+            "http://vercel.com/d",
+            "https://vercel.com.example.com/",
+            "https://evil.vercel.com/",
+            "https://user@vercel.com/",
+            "https://vercel.com:8443/",
             "https://openrouter.ai/a b",
             "https://openrouter.ai/\n",
             "file:///etc/passwd",
